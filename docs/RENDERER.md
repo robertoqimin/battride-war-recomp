@@ -335,7 +335,7 @@ condicionais) com entradas, constantes e texturas aleatórias e compara todos os
 sampler, buffer de constantes `C[n]` e `fp_alpha`), `T<u>` / `TP<u>` / `SL<u>` para as unidades que o programa
 amostra (busca normal, projetiva e com nível; comparação de sombra igual à da tradução quando a unidade tem textura de
 profundidade), `IP(tcN)` (entrada dividida por w), `col`, o guarda de NaN em cada alvo e o teste de alfa. A tabela
-(`kEngNativePrograms` mais `port/graphics/rsx_native_programs.inc`, gerado) guarda, por programa, o corpo, quantos
+(`kEngNativePrograms` mais a tabela gerada `src/native/rsx_native_programs.inc`, ver abaixo) guarda, por programa, o corpo, quantos
 alvos ele escreve, os bits de `SHADER_CONTROL` para os quais foi escrito e a quantidade de constantes.
 
 **Onde entra.** Em `eng_pipeline_get`: quando o hash do programa está na tabela, o pipeline sai com o vertex program
@@ -360,6 +360,38 @@ HUD). Custo (STG02 60 s, 2D e 3D pelo registro nos dois lados, pares alternados)
 52,4 e 51,6. Dentro da variação entre execuções, como esperado: o driver compila os dois para o mesmo código. O ganho
 está em não depender do descompilador para esses programas.
 
+## Cena 3D, etapa 3: vertex programs nativos, e as tabelas geradas localmente (28/11)
+
+**Vertex programs pelo mesmo caminho.** `fp2native.py` e `fpcheck.py` agora tratam também a tradução de vertex
+programs. A tradução usa registradores de entrada, temporários e de saída; as saídas começam em (0, 0, 0, 1) e uma
+entrada que o layout não traz vale (0, 0, 0, 1). A multiplicação segue a regra do NV40 (`vp_mul`: 0 vezes qualquer
+coisa é 0), e a textura de vértice (`VT<u>`) é a do skinning: três matrizes de osso por vértice. A rota usa **22 vertex
+programs**, identificados pelo hash do código (`eng_vp_hash`; um vertex program não tem constantes embutidas), os
+mesmos nas duas edições. Cada um dá um único corpo em todos os pipelines que o usam, com layouts de entrada diferentes,
+e bate com a tradução de cada um. `eng_native_vs` monta o shader para o layout e as unidades de textura de vértice do
+pipeline. Se um par nativo não compila, os dois voltam para a tradução. O dump de shaders agora grava o hash do vertex
+program (linha `vp` do `.fp.txt`).
+
+**As tabelas são geradas na máquina de quem compila.** Os corpos transcritos são os programas do próprio jogo. Por
+isso não ficam no repositório: vão para `src/native/` (fora do git, como `src/recomp/`), e o motor só os inclui se
+existirem (`__has_include`). Sem eles, tudo o que a tabela escrita à mão não cobre é desenhado pela tradução, como
+antes. Para gerar:
+
+1. Rodar o jogo com `RSX_ENGINE_SHADER_DUMP=<pasta existente>` e `PORT_NATIVE_SHADERS=0`, para o dump guardar as
+   traduções, passando pelas telas que se quer cobrir. Vários dumps podem ser combinados.
+2. `python3 scripts/shaders/make_tables.py <pasta> [<pasta> ...]`. Ele transcreve cada programa a partir de todos os
+   pipelines que o usam, exige um único corpo e confere contra as traduções. O que não passar fica de fora e continua
+   pela tradução, com o motivo no relatório. O script também marca o motor para ser recompilado.
+3. Recompilar.
+
+Com os dumps da rota: 40 programas de fragmento (os 39 da etapa 2 mais `6a7541d3b2edff15`, um material de 4 alvos com
+sombra de 4 amostras e reflexo de ambiente, que aparece uma vez no começo da rota) e 22 vertex programs.
+
+Resultado, GPU integrada, rota logos → luta: **todos os desenhos com vertex e pixel shader nativos, nenhum pela
+tradução**, nas duas edições (920 mil desenhos na normal, 940 mil na Premium). Imagem igual. Sem as tabelas, o mesmo
+build roda tudo pela tradução. Custo (STG02 60 s, pares alternados): tudo nativo 54,7 e 50,2 fps, tudo pela tradução
+49,4 e 56,4. Dentro da variação.
+
 ## Próximos passos
 
 1. Pegar também os métodos calculados (texturas, constantes de vértice) e os comandos da `libgcm`, para o mapa de
@@ -370,6 +402,6 @@ está em não depender do descompilador para esses programas.
 4. Ligar a opção `PORT_NATIVE_PASS` no build por padrão, com o passe ainda escolhido em tempo de execução, depois de
    cobrir mais telas (galeria, loja, briefing) e o HUD de mais fases.
 5. Cena 3D: desenhar os lotes direto no backend, sem passar pelos métodos RSX (vértices pelo registro, como no 2D).
-6. Vertex programs nativos pelo mesmo caminho (transcrever e conferir), para o pipeline inteiro sair sem os
-   descompiladores; e cobrir os programas de outras fases e telas (`PORT_NATIVE_DEBUG` lista os que caem na tradução).
+6. Cobrir outras fases e telas: dumps novos passados ao `make_tables.py` (`PORT_NATIVE_DEBUG` lista os programas que
+   ainda caem na tradução).
 7. Dar nomes e comentários aos materiais mais usados (o corpo transcrito é exato, mas os valores se chamam `vN`).

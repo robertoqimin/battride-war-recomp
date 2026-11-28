@@ -1361,6 +1361,12 @@ a parte mais longa e de maior risco, e quase não muda o fps (a thread de render
 > todos os desenhos nativos na edição normal, todos menos 1 na Premium. Imagem igual, custo dentro da variação (51,3
 > contra 52,0 fps em média). Próximo: vertex programs pelo mesmo caminho, desenhar os lotes direto no backend e
 > cobrir outras fases.
+>
+> **Cena 3D, etapa 3, 28/11.** Os 22 vertex programs da rota (skinning por textura de vértice, luz, neblina) também
+> ganharam shader nativo, pelo mesmo caminho. As tabelas transcritas são programas do jogo, então saíram do
+> repositório. Agora são geradas localmente em `src/native/` por `scripts/shaders/make_tables.py`, a partir dos dumps de
+> shader do próprio jogo, e o motor só as inclui se existirem. Rota logos → luta: todos os desenhos com vertex e pixel
+> shader nativos nas duas edições, imagem igual, custo dentro da variação.
 
 ### N4 (pontual): sair do modelo de máquina do PS3
 
