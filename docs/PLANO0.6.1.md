@@ -1352,6 +1352,15 @@ a parte mais longa e de maior risco, e quase não muda o fps (a thread de render
 > rota, nas duas edições) e `PORT_NATIVE_3D=draw` troca o desenho do jogo por um marcador, com o motor desenhando a
 > partir do registro. Imagem igual; custo dentro do ruído (opcional por enquanto). Próximo: desenhar os lotes direto
 > no backend e escrever os programas de material mais usados.
+>
+> **Cena 3D, etapa 2, 28/11.** Os 37 programas de fragmento da cena da edição normal (materiais com G-buffer, sombra, rampa de luz,
+> neblina) ganharam shader nativo. Foram transcritos da tradução por `scripts/shaders/fp2native.py` e conferidos contra
+> ela por `fpcheck.py`, que interpreta os dois com entradas, constantes e texturas aleatórias: todos iguais.
+> `eng_pipeline_get` usa o shader de fragmento nativo sempre que o programa está na tabela (`PORT_NATIVE_SHADERS`), e
+> o descompilador de programas de fragmento não roda. Mais dois que só a Premium desenha. Rota logos → luta:
+> todos os desenhos nativos na edição normal, todos menos 1 na Premium. Imagem igual, custo dentro da variação (51,3
+> contra 52,0 fps em média). Próximo: vertex programs pelo mesmo caminho, desenhar os lotes direto no backend e
+> cobrir outras fases.
 
 ### N4 (pontual): sair do modelo de máquina do PS3
 

@@ -312,6 +312,54 @@ Custo (STG02 60 s, 2D nativo nos dois lados, pares alternados): com o 3D pelo re
 e 54,4. Média 1,5 fps abaixo, dentro da variação entre execuções. Por enquanto fica opcional: o ganho do 3D não vem
 de mover a montagem dos comandos, e sim dos próximos passos.
 
+## Cena 3D, etapa 2: os programas de fragmento da cena com shader nativo (28/11)
+
+A rota logos → luta usa **50 programas de fragmento** (estrutura, sem as constantes; 226 pipelines). 13 já tinham
+shader escrito à mão (2D e tela cheia). Os outros **37 são da cena 3D**: materiais com 3 ou 4 alvos (G-buffer),
+descarte por alfa, sombra projetada na unidade 3 (comparação com o mapa de profundidade quando a textura é de
+profundidade), rampa de luz na 7, mapas nas 1, 2, 4 e 5, neblina e profundidade empacotada nos alvos 1 e 2. Têm de 40
+a 128 linhas cada, e o mesmo programa aparece com e sem a comparação de sombra.
+
+**Transcritos da tradução, conferidos contra ela.** Escrever 37 materiais desse tamanho à mão, sem erro de canal ou
+de sinal, não é realista. `scripts/shaders/fp2native.py` lê a tradução de um programa (o `pipeN.ps.hlsl` de
+`RSX_ENGINE_SHADER_DUMP`) e tira a máquina de registradores: cada escrita vira um valor próprio, cada valor guarda só
+os componentes que alguém lê, valores lidos uma vez ou cópias entram no leitor, e as formas da tradução viram o
+vocabulário do template. O resultado faz a mesma conta da tradução, nada é reordenado. Em seguida,
+`scripts/shaders/fpcheck.py` interpreta os dois (a tradução com banco de registradores, máscaras de escrita e escritas
+condicionais) com entradas, constantes e texturas aleatórias e compara todos os alvos e o descarte. Os 50 programas
+(incluindo as variantes com sombra) batem em 300 sorteios cada. Num teste de sensibilidade, o verificador pegou 28 de
+30 mutações aleatórias dos corpos; as duas que passaram não mudam o resultado. Os testes
+(`tests/test_fp2native.py`) fazem o mesmo com um programa inventado.
+
+**O template é um só para 2D e 3D** (`eng_native_ps`): a mesma interface da tradução (entradas, arrays de textura e
+sampler, buffer de constantes `C[n]` e `fp_alpha`), `T<u>` / `TP<u>` / `SL<u>` para as unidades que o programa
+amostra (busca normal, projetiva e com nível; comparação de sombra igual à da tradução quando a unidade tem textura de
+profundidade), `IP(tcN)` (entrada dividida por w), `col`, o guarda de NaN em cada alvo e o teste de alfa. A tabela
+(`kEngNativePrograms` mais `port/graphics/rsx_native_programs.inc`, gerado) guarda, por programa, o corpo, quantos
+alvos ele escreve, os bits de `SHADER_CONTROL` para os quais foi escrito e a quantidade de constantes.
+
+**Onde entra.** Em `eng_pipeline_get`: quando o hash do programa está na tabela, o pipeline sai com o vertex program
+traduzido e o **shader de fragmento nativo**, e o descompilador de programas de fragmento não roda. Isso vale para o
+3D pelo registro, para o motor RSX e para a rede de segurança do passe 2D. Se o pipeline precisar de algo que o
+template não faz, fica a tradução e o motivo vai para o log: controle de shader diferente, outra quantidade de
+constantes, saída sRGB, gama ou expansão de sinal na busca, coordenadas não normalizadas, cubo ou textura 3D. Também
+fica a tradução se o shader nativo não compilar. O passe 2D continua usando o próprio vertex shader só com os 13
+programas escritos à mão, que leem apenas cor e uma coordenada.
+
+`PORT_NATIVE_SHADERS=1` liga, `0` desliga; sem a variável, segue o passe nativo (`PORT_NATIVE_PASS`).
+`PORT_NATIVE_PROGRAMS=none` ou `=<nomes>` continua filtrando a tabela. Com `PORT_NATIVE_DEBUG`, a cada 20 mil desenhos
+o log mostra quantos foram nativos e quais programas foram pela tradução.
+
+A Premium desenha dois programas a mais na rota (`9b2634a316f7758b`, um material de 3 alvos, e `4b7c0207a5984319`),
+transcritos e conferidos do mesmo jeito: **39 programas da cena**, 52 no total.
+
+Resultado, GPU integrada, rota logos → luta: na edição normal, **todos os desenhos com shader nativo, nenhum pela
+tradução**. Na Premium, todos menos um: `6a7541d3b2edff15`, 1 desenho na rota inteira, que não apareceu no dump. Nenhum
+shader falhou ao compilar. Cutscene e luta saem iguais ao desenho pela tradução nas duas edições (sombras, luz, neblina,
+HUD). Custo (STG02 60 s, 2D e 3D pelo registro nos dois lados, pares alternados): nativo 50,1 e 52,5 fps, tradução
+52,4 e 51,6. Dentro da variação entre execuções, como esperado: o driver compila os dois para o mesmo código. O ganho
+está em não depender do descompilador para esses programas.
+
 ## Próximos passos
 
 1. Pegar também os métodos calculados (texturas, constantes de vértice) e os comandos da `libgcm`, para o mapa de
@@ -321,5 +369,7 @@ de mover a montagem dos comandos, e sim dos próximos passos.
    que caírem na tradução.
 4. Ligar a opção `PORT_NATIVE_PASS` no build por padrão, com o passe ainda escolhido em tempo de execução, depois de
    cobrir mais telas (galeria, loja, briefing) e o HUD de mais fases.
-5. Cena 3D: desenhar os lotes direto no backend, sem passar pelos métodos RSX (vértices pelo registro, como no 2D), e
-   identificar os pares de programas da cena (materiais `SH_MATERIAL_*`) para escrever os mais usados à mão.
+5. Cena 3D: desenhar os lotes direto no backend, sem passar pelos métodos RSX (vértices pelo registro, como no 2D).
+6. Vertex programs nativos pelo mesmo caminho (transcrever e conferir), para o pipeline inteiro sair sem os
+   descompiladores; e cobrir os programas de outras fases e telas (`PORT_NATIVE_DEBUG` lista os que caem na tradução).
+7. Dar nomes e comentários aos materiais mais usados (o corpo transcrito é exato, mas os valores se chamam `vN`).
