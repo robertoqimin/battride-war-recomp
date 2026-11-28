@@ -136,6 +136,7 @@ typedef struct {
     u8 fixed;
     u16 tex_used;           /* units the pixel program samples */
     u64 fp_hash;            /* eng_fp_debug_hash of the guest fragment program */
+    u16 native;             /* 1 + its kEngNativePrograms index, 0 = by translation */
 } eng_pipeline;
 
 typedef struct { u32 first, count; } eng_batch;
@@ -1765,6 +1766,245 @@ static u32 eng_sampled_units(const char* ps)
     return mask;
 }
 
+/* ---- native fragment programs (docs/RENDERER.md) ---------------------------
+ * The guest fragment programs this engine draws with a shader of its own, by
+ * the program's structural hash (constants left out, so the same for both
+ * editions). The program's constants stay the game's: C[i] is what this
+ * engine collects from the program (g.fp_constants) at draw time, the
+ * textures are the units the game bound. The 2D and full-screen ones are
+ * written by hand; the 3D scene's are transcribed from this engine's
+ * translation and checked against it (rsx_native_programs.inc). A program
+ * not in the table is drawn with the translation.
+ *
+ * PORT_NATIVE_SHADERS=1 (or the native pass, PORT_NATIVE_PASS, on and this
+ * unset) draws every pipeline whose program is in the table with it;
+ * PORT_NATIVE_SHADERS=0 or PORT_NATIVE_PROGRAMS=none keeps the translation,
+ * and PORT_NATIVE_PROGRAMS=<names> limits the table to the programs whose
+ * name contains one of them. */
+typedef struct {
+    u64 fp_hash;
+    const char* name;
+    const char* body;          /* sets o.t0 .. o.t<targets - 1> */
+    u8 targets;
+    u8 ctrl;                   /* SHADER_CONTROL & 0x4E it was written for, 0xFF any */
+    u16 constants;             /* the program's constant count, 0 any */
+} eng_native_program;
+
+static const eng_native_program kEngNativePrograms[] = {
+    { 0xb232746bc7864749ull, "sprite: texture x colour", "o.t0 = S(0, uv) * col;", 1, 0xFF, 0 },
+    { 0xb9a97ce6812306ebull, "sprite: colour", "o.t0 = col;", 1, 0xFF, 0 },
+    { 0x0a9d5f2af539481full, "sprite: texture-darkened colour",
+      "const float4 tex = S(0, uv);\n"
+      "    o.t0 = float4((tex.a - tex.rgb * tex.a) * (col.rgb * col.a), tex.a * col.a);\n"
+      "    o.t1 = tex;", 2, 0xFF, 0 },
+    { 0x0a5f2826bc7492d5ull, "copy: texture", "o.t0 = S(0, uv);", 1, 0xFF, 0 },
+    { 0x4aee957cd2006214ull, "bloom: bright pass",
+      "const float3 b = saturate(S(0, uv).rgb - C[0].x);\n"
+      "    const float keep = (b.x != C[2].x) * (b.y != C[3].x) * (b.z != C[4].x);\n"
+      "    o.t0 = float4(b * keep, C[1].y);", 1, 0xFF, 0 },
+    { 0xeb9e84f065412dacull, "bloom: 4-tap downsample",
+      "o.t0 = (S(0, uv + C[0].xy) + S(0, uv + C[1].zw) + S(0, uv - C[2].zw) + S(0, uv - C[3].xy)) / 4.0;", 1, 0xFF, 0 },
+    { 0x38d60a2ecfc7e46full, "bloom: combine",
+      "float3 c = S(0, uv).rgb * C[2].x + S(1, uv).rgb * C[0].y;\n"
+      "    c = c * C[4].w + (C[1].x * C[3].w + C[3].xyz);\n"
+      "    o.t0 = float4(c + C[6].x, C[5].x);", 1, 0xFF, 0 },
+    { 0xfc192b89a2eade06ull, "depth of field: blur factor",
+      "const float d = S(1, uv).x;\n"
+      "    const float tn = saturate((d - C[1].x) / (C[0].y - C[0].x));\n"
+      "    const float tf = saturate((d - C[1].z) / (C[0].w - C[0].z));\n"
+      "    const float nearer = tn * tn * (C[2].x - 2.0 * tn), farther = tf * tf * (C[3].x - 2.0 * tf);\n"
+      "    o.t0 = float4(S(0, uv).rgb, farther * C[5].y + C[4].x * (1.0 - nearer));", 1, 0xFF, 0 },
+    { 0x9e5442311c2e6b9full, "depth of field: 4-tap downsample",
+      "o.t0 = (S(0, uv + C[0].xy) + S(0, uv + C[1].zw) + S(0, uv + C[2].xy) + S(0, uv + C[3].zw)) / 4.0;", 1, 0xFF, 0 },
+    { 0x95e5e66b86551caeull, "depth of field: blend",
+      "const float4 sharp = S(0, uv);\n"
+      "    o.t0 = float4(lerp(sharp.rgb, S(1, uv).rgb, sharp.a), C[0].x);", 1, 0xFF, 0 },
+    /* 13 taps: offset C[i].xy, weight C[j].z, as the game pairs them */
+    { 0xe721c77062f5c3b6ull, "gauss 5x5",
+      "static const int2 tap[13] = { int2(0, 6), int2(3, 5), int2(7, 8), int2(1, 9), int2(10, 12), int2(11, 13),\n"
+      "        int2(2, 14), int2(15, 17), int2(16, 18), int2(19, 21), int2(20, 22), int2(4, 23), int2(24, 25) };\n"
+      "    float3 sum = (float3)0;\n"
+      "    [unroll] for (int i = 0; i < 13; i++) sum += S(0, uv + C[tap[i].x].xy).rgb * C[tap[i].y].z;\n"
+      "    o.t0 = float4(sum, S(0, uv + C[2].xy).a);", 1, 0xFF, 0 },
+    /* up to 16 samples towards the centre (C[1].x, C[3].x), C[0].x of them */
+    { 0xa2f8fe6ed13c85adull, "radial blur",
+      "const float2 dir = (float2(C[1].x, C[3].x) - uv) * C[6].x;\n"
+      "    float3 sum = (float3)0;\n"
+      "    [unroll] for (int k = 0; k < 16; k++) sum += S(0, uv + dir * k).rgb * (float)(C[0].x >= k + 1);\n"
+      "    o.t0 = float4(sum / C[32].x * C[33].x + S(0, uv).rgb * (1.0 - C[13].x), C[34].y);", 1, 0xFF, 0 },
+    /* FXAA 3.11, console variant: luma in green, the game's offsets (C[0],
+     * C[2]), direction scales (C[7], C[9], C[12], C[14]), sharpness C[11].z,
+     * threshold C[17].w and level-of-detail constants */
+    { 0xcb6f65c49800f61dull, "fxaa",
+      "const float lumaNw = L(float2(uv.x - C[0].x, uv.y - C[0].y), C[1].x).y;\n"
+      "    const float lumaSe = L(uv + C[2].xy, C[3].x).y;\n"
+      "    const float lumaSw = L(float2(uv.x - C[0].x, uv.y + C[2].y), C[4].x).y;\n"
+      "    const float lumaNe = L(float2(uv.x + C[2].x, uv.y - C[0].y), C[5].x).y + C[6].x;\n"
+      "    const float swMinusNe = lumaSw - lumaNe;\n"
+      "    float2 dir = float2(lumaSe + (swMinusNe - lumaNw), (swMinusNe + lumaNw) - lumaSe);\n"
+      "    dir = abs(dir) > 0.0 ? dir / sqrt(abs(dot(dir, dir))) : (float2)0;\n"
+      "    const float4 rgbyA = (L(uv - dir * C[7].xy, C[8].x) + L(uv + dir * C[9].xy, C[10].x)) / 2.0;\n"
+      "    const float2 dir2 = dir / (min(abs(dir.x), abs(dir.y)) * C[11].z);\n"
+      "    const float4 rgbyB = (rgbyA + (L(uv - dir2 * C[12].zw, C[13].x) + L(uv + dir2 * C[14].zw, C[15].x)) / 2.0) / 2.0;\n"
+      "    const float lumaMin = min(min(lumaSw, lumaNw), min(lumaNe, lumaSe));\n"
+      "    const float lumaMax = max(max(lumaSw, lumaNw), max(lumaNe, lumaSe));\n"
+      "    const float4 rgbyM = L(uv, C[16].x);\n"
+      "    const float rangeM = max(lumaMax, rgbyM.y) - min(lumaMin, rgbyM.y);\n"
+      "    const float twoTap = saturate((float)(rgbyB.y < lumaMin) + (float)(rgbyB.y > lumaMax));\n"
+      "    const float earlyExit = (float)(rangeM / C[17].w < lumaMax);\n"
+      "    const float4 chosen = rgbyA * twoTap + rgbyB * (float)(twoTap == C[18].x);\n"
+      "    o.t0 = chosen * (float)(earlyExit == C[19].x) + rgbyM * earlyExit;", 1, 0xFF, 0 },
+#include "rsx_native_programs.inc"
+};
+#define ENG_NATIVE_PROGRAMS (sizeof kEngNativePrograms / sizeof kEngNativePrograms[0])
+
+static const char* eng_native_alpha_test(const rsx_be_render_state* rs)
+{
+    if (!rs->alpha_test_enable) return "true";
+    switch (rs->alpha_func) {
+    case 0x0200u: return "false";
+    case 0x0201u: return "a < ref";
+    case 0x0202u: return "a == ref";
+    case 0x0203u: return "a <= ref";
+    case 0x0204u: return "a > ref";
+    case 0x0205u: return "a != ref";
+    case 0x0206u: return "a >= ref";
+    default:      return "true";
+    }
+}
+
+/* The program's index in the table, ENG_NATIVE_PROGRAMS when it has none
+ * (or PORT_NATIVE_PROGRAMS leaves it out). */
+static u32 eng_native_find(u64 fp_hash)
+{
+    static const char* only;
+    static int only_read;
+    if (!only_read) { only = getenv("PORT_NATIVE_PROGRAMS"); only_read = 1; }
+    if (!fp_hash || (only && !strcmp(only, "none"))) return ENG_NATIVE_PROGRAMS;
+    u32 i = 0;
+    while (i < ENG_NATIVE_PROGRAMS && kEngNativePrograms[i].fp_hash != fp_hash) i++;
+    if (i < ENG_NATIVE_PROGRAMS && only && !strstr(only, kEngNativePrograms[i].name)) return ENG_NATIVE_PROGRAMS;
+    return i;
+}
+
+static int eng_native_shaders_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char* e = getenv("PORT_NATIVE_SHADERS");
+        const char* pass = getenv("PORT_NATIVE_PASS");
+        on = e ? (atoi(e) != 0) : (pass && *pass && strcmp(pass, "off") != 0);
+        if (on) fprintf(stderr, "[native-shaders] on: %u programs\n", (unsigned)ENG_NATIVE_PROGRAMS);
+    }
+    return on;
+}
+
+/* The pixel shader for a native program: the translation's interface (the
+ * same inputs, texture and sampler arrays, constant buffer), the fetch
+ * helpers for the units it samples, the body, then the NaN guard on every
+ * target and the alpha test, as the translation applies them. A unit in
+ * shadow_mask compares against its depth texture the way the translation
+ * does (rsx_fp_decompiler.c, fp_shadow_helper). Returns 0 when it does not
+ * fit in cap. */
+static int eng_native_ps(char* out, size_t cap, const eng_native_program* p, u32 nslots, u32 units,
+                         const rsx_fp_shadow_desc* shadow, u32 shadow_mask, const rsx_be_render_state* rs)
+{
+    static const char* const cmp[8] = { "0.0", "reference < depth", "reference == depth",
+        "reference <= depth", "reference > depth", "reference != depth", "reference >= depth", "1.0" };
+    size_t n = 0;
+#define ENG_PS_PUT(...) do { const int k_ = snprintf(out + n, cap - n, __VA_ARGS__); \
+        if (k_ < 0 || (size_t)k_ >= cap - n) return 0; n += (size_t)k_; } while (0)
+    ENG_PS_PUT("struct PSInput {\n"
+        "    float4 position : SV_POSITION; float4 col0 : COLOR0; float4 col1 : COLOR1;\n"
+        "    float4 fog : FOG;\n"
+        "    float4 tc0:TEXCOORD0; float4 tc1:TEXCOORD1; float4 tc2:TEXCOORD2; float4 tc3:TEXCOORD3;\n"
+        "    float4 tc4:TEXCOORD4; float4 tc5:TEXCOORD5; float4 tc6:TEXCOORD6; float4 tc7:TEXCOORD7;\n"
+        "    float4 tc8:TEXCOORD8; float4 tc9:TEXCOORD9;\n"
+        "};\n"
+        "#ifdef RSX_FRAGCOORD_W_IS_RCP\n#define _rsx_inv_w(p) ((p).w)\n#else\n#define _rsx_inv_w(p) (1.0 / (p).w)\n#endif\n"
+        "Texture2D    rsx_tex[16] : register(t0);\n"
+        "SamplerState rsx_samp[16] : register(s0);\n"
+        "cbuffer PSConstants : register(b1) { float4 C[%u]; float4 fp_alpha; };\n"
+        "#define S(u, p) rsx_tex[u].Sample(rsx_samp[u], (p))\n"
+        "#define L(p, lod) rsx_tex[0].SampleLevel(rsx_samp[0], (p), (lod))\n"
+        "#define IP(t) (input.t * _rsx_inv_w(input.position))\n", nslots);
+    for (u32 u = 0; u < 16; u++) {
+        if (!(units & (1u << u))) continue;
+        if (shadow && (shadow_mask & (1u << u))) {
+            const rsx_fp_shadow_desc* d = &shadow[u];
+            ENG_PS_PUT("float _cmp%u(float reference, float depth) { return (float)(%s); }\n"
+                       "float4 _shadow%u(float3 c) {\n    float reference = saturate(c.z);\n", u, cmp[d->func & 7u], u);
+            if (d->linear || d->unnormalized)
+                ENG_PS_PUT("    uint width, height; rsx_tex[%u].GetDimensions(width, height);\n"
+                           "    float2 size = float2(width, height);\n", u);
+            ENG_PS_PUT(d->unnormalized ? "    float2 uv = c.xy / size;\n" : "    float2 uv = c.xy;\n");
+            if (!d->linear)
+                ENG_PS_PUT("    return (float4)_cmp%u(reference, rsx_tex[%u].SampleLevel(rsx_samp[%u], uv, 0.0).r);\n}\n", u, u, u);
+            else {
+                ENG_PS_PUT("    float2 position = uv * size - 0.5;\n"
+                           "    float2 base = floor(position), f = position - base;\n");
+                for (u32 tap = 0; tap < 4; tap++)
+                    ENG_PS_PUT("    float c%u = _cmp%u(reference, rsx_tex[%u].SampleLevel(rsx_samp[%u], (base + float2(%s, %s)) / size, 0.0).r);\n",
+                               tap, u, u, u, (tap & 1) ? "1.5" : "0.5", (tap & 2) ? "1.5" : "0.5");
+                ENG_PS_PUT("    return (float4)lerp(lerp(c0, c1, f.x), lerp(c2, c3, f.x), f.y);\n}\n");
+            }
+            ENG_PS_PUT("float4 T%u(float4 c) { return _shadow%u(c.xyz); }\n"
+                       "float4 TP%u(float4 c) { return _shadow%u(c.xyz / c.w); }\n", u, u, u, u);
+        } else {
+            ENG_PS_PUT("float4 T%u(float4 c) { return rsx_tex[%u].Sample(rsx_samp[%u], c.xy); }\n"
+                       "float4 TP%u(float4 c) { return rsx_tex[%u].Sample(rsx_samp[%u], c.xy / c.w); }\n",
+                       u, u, u, u, u, u);
+        }
+        ENG_PS_PUT("float4 SL%u(float2 c, float l) { return rsx_tex[%u].SampleLevel(rsx_samp[%u], c, l); }\n", u, u, u);
+    }
+    ENG_PS_PUT("struct PSOutput {");
+    for (u32 t = 0; t < p->targets; t++) ENG_PS_PUT(" float4 t%u : SV_TARGET%u;", t, t);
+    ENG_PS_PUT(" };\n"
+        "PSOutput main(PSInput input) {\n"
+        "    const float4 col = saturate(input.col0);\n"
+        "    const float2 uv = input.tc0.xy;\n"
+        "    PSOutput o;\n"
+        "    %s\n", p->body);
+    for (u32 t = 0; t < p->targets; t++) ENG_PS_PUT("    o.t%u = (o.t%u == o.t%u) ? o.t%u : (float4)0;\n", t, t, t, t);
+    ENG_PS_PUT("    const float a = o.t0.a, ref = fp_alpha.x;\n"
+        "    if (!(%s)) discard;\n"
+        "    return o;\n}\n", eng_native_alpha_test(rs));
+#undef ENG_PS_PUT
+    return 1;
+}
+
+/* The last pipeline eng_pipeline_get returned: 1 + its native program, or 0. */
+static u16 s_last_native;
+
+/* PORT_NATIVE_DEBUG (any value): every 20000 draws of the engine, how many
+ * drew with each native program and which programs went by translation. */
+static void eng_native_shader_stats(u64 fp_hash)
+{
+    static int on = -1;
+    if (on < 0) on = getenv("PORT_NATIVE_DEBUG") != NULL && eng_native_shaders_on();
+    if (!on || !fp_hash) return;
+    static u32 by_program[ENG_NATIVE_PROGRAMS + 1], draws;
+    static u64 tr_hash[48];
+    static u32 tr_count[48], tr_n;
+    by_program[s_last_native ? s_last_native - 1u : ENG_NATIVE_PROGRAMS]++;
+    if (!s_last_native) {
+        u32 i = 0;
+        while (i < tr_n && tr_hash[i] != fp_hash) i++;
+        if (i == tr_n && tr_n < 48) { tr_hash[tr_n] = fp_hash; tr_count[tr_n++] = 0; }
+        if (i < tr_n) tr_count[i]++;
+    }
+    if (++draws < 20000u) return;
+    u32 native = 0;
+    for (u32 i = 0; i < ENG_NATIVE_PROGRAMS; i++) native += by_program[i];
+    fprintf(stderr, "[native-shaders] %u draws: %u native, %u by translation", draws, native,
+            by_program[ENG_NATIVE_PROGRAMS]);
+    for (u32 i = 0; i < tr_n; i++)
+        fprintf(stderr, "%s %016llx %u", i ? ";" : " (", (unsigned long long)tr_hash[i], tr_count[i]);
+    fprintf(stderr, "%s\n", tr_n ? ")" : "");
+    memset(by_program, 0, sizeof by_program);
+    draws = tr_n = 0;
+}
+
 /* The pipeline for this draw, built once per distinct key. A negative result
  * is cached too (handle 0), so a program pair that will not translate is not
  * retried on every draw of every frame. `out_tex_used` gets the units the
@@ -1983,6 +2223,7 @@ static u32 eng_pipeline_get(const rsx_vertex_layout_plan* layout,
             *out_fixed = g.pipelines[i].fixed;
             *out_tex_used = g.pipelines[i].tex_used;
             *out_fp_hash = g.pipelines[i].fp_hash;
+            s_last_native = g.pipelines[i].native;
             return g.pipelines[i].handle;
         }
     if (g.n_pipelines >= ENG_MAX_PIPELINES) return 0;
@@ -1990,32 +2231,65 @@ static u32 eng_pipeline_get(const rsx_vertex_layout_plan* layout,
     u32 handle = 0;
     int vi = 1, fi = 1;
     u32 nconst = 0;
-    if (fixed) {
-        snprintf(s_vs_hlsl, sizeof s_vs_hlsl, "%s", kEngFixedVS);
-        snprintf(s_ps_hlsl, sizeof s_ps_hlsl, "%s", kEngFixedPS);
-    } else {
-        vi = rsx_vp_decompile_compact_ex(vp_uc, vp_instrs * 16u, vtex_mask,
-                                         layout->mask, s_vs_hlsl,
-                                         sizeof s_vs_hlsl);
-        fi = rsx_fp_decompile_buffered_shadow_color_expand_vol_ex(fp_uc, fp_size, fp_ctrl, cube_mask, vol_mask,
-                shadow_mask ? shadow : NULL, gamma_masks, expand_units ? expand_masks : NULL,
-                s_ps_hlsl, sizeof s_ps_hlsl, &nconst);
-        if (fi > 0 && nconst != g.fp_constants.count) fi = -1;
-        if (fi > 0 && rsx_fp_apply_unnorm_scale(s_ps_hlsl, sizeof s_ps_hlsl, unnorm_mask,
-                                                (const u32 (*)[2])unnorm_dim, cube_mask) < 0)
-            fi = -1;
-        if (fi > 0 && srgb_output &&
-            rsx_fp_apply_srgb_output(s_ps_hlsl, sizeof s_ps_hlsl) < 0)
-            fi = -1;
-        if (fi > 0 && rs->alpha_test_enable &&
-            rsx_fp_apply_alpha_test_buffered(s_ps_hlsl, sizeof s_ps_hlsl,
-                                             rs->alpha_func) < 0)
-            fi = -1;
-    }
-    if (vi > 0 && fi > 0)
-        handle = g.be->pipeline_create(g.be->user, s_vs_hlsl, s_ps_hlsl, rs,
-                                       layout, layout->stride, rt_fmt, rt_count);
     const u64 fp_hash = fixed ? 0 : memo ? memo->hash : eng_fp_debug_hash(fp_uc, fp_size);
+    /* A program with a native shader (kEngNativePrograms) draws with it, the
+     * translated vertex program in front, unless this pipeline needs
+     * something the native template does not do: those keep the translation. */
+    u32 native = ENG_NATIVE_PROGRAMS;
+    if (!fixed && eng_native_shaders_on() && (native = eng_native_find(fp_hash)) < ENG_NATIVE_PROGRAMS) {
+        const eng_native_program* p = &kEngNativePrograms[native];
+        const char* why = NULL;
+        if (p->ctrl != 0xFFu && (fp_ctrl & 0x4Eu) != p->ctrl) why = "shader control";
+        else if (p->constants && p->constants != g.fp_constants.count) why = "constant count";
+        else if (srgb_output) why = "sRGB output";
+        else if (gamma_units || expand_units) why = "gamma or sign-expanded fetches";
+        else if (unnorm_mask) why = "unnormalised coordinates";
+        else if ((cube_mask | vol_mask) & sampled_units) why = "a cube or volume texture";
+        if (why) {
+            static u32 logs;
+            if (PS3_LOG_FIRST(logs, 16))
+                fprintf(stderr, "[native-shaders] fp %016llx ('%s') by translation: %s\n",
+                        (unsigned long long)fp_hash, p->name, why);
+            native = ENG_NATIVE_PROGRAMS;
+        }
+    }
+    for (;;) {   /* once, or twice when a native shader does not build */
+        if (fixed) {
+            snprintf(s_vs_hlsl, sizeof s_vs_hlsl, "%s", kEngFixedVS);
+            snprintf(s_ps_hlsl, sizeof s_ps_hlsl, "%s", kEngFixedPS);
+        } else {
+            vi = rsx_vp_decompile_compact_ex(vp_uc, vp_instrs * 16u, vtex_mask,
+                                             layout->mask, s_vs_hlsl,
+                                             sizeof s_vs_hlsl);
+            if (native < ENG_NATIVE_PROGRAMS) {
+                nconst = g.fp_constants.count;
+                fi = eng_native_ps(s_ps_hlsl, sizeof s_ps_hlsl, &kEngNativePrograms[native],
+                                   nconst ? nconst : 1u, sampled_units, shadow, shadow_mask, rs) ? 1 : -1;
+            } else {
+                fi = rsx_fp_decompile_buffered_shadow_color_expand_vol_ex(fp_uc, fp_size, fp_ctrl, cube_mask, vol_mask,
+                        shadow_mask ? shadow : NULL, gamma_masks, expand_units ? expand_masks : NULL,
+                        s_ps_hlsl, sizeof s_ps_hlsl, &nconst);
+                if (fi > 0 && nconst != g.fp_constants.count) fi = -1;
+                if (fi > 0 && rsx_fp_apply_unnorm_scale(s_ps_hlsl, sizeof s_ps_hlsl, unnorm_mask,
+                                                        (const u32 (*)[2])unnorm_dim, cube_mask) < 0)
+                    fi = -1;
+                if (fi > 0 && srgb_output &&
+                    rsx_fp_apply_srgb_output(s_ps_hlsl, sizeof s_ps_hlsl) < 0)
+                    fi = -1;
+                if (fi > 0 && rs->alpha_test_enable &&
+                    rsx_fp_apply_alpha_test_buffered(s_ps_hlsl, sizeof s_ps_hlsl,
+                                                     rs->alpha_func) < 0)
+                    fi = -1;
+            }
+        }
+        if (vi > 0 && fi > 0)
+            handle = g.be->pipeline_create(g.be->user, s_vs_hlsl, s_ps_hlsl, rs,
+                                           layout, layout->stride, rt_fmt, rt_count);
+        if (handle || native == ENG_NATIVE_PROGRAMS || vi <= 0) break;
+        fprintf(stderr, "[native-shaders] fp %016llx ('%s') did not build, by translation:\n%s\n",
+                (unsigned long long)fp_hash, kEngNativePrograms[native].name, s_ps_hlsl);
+        native = ENG_NATIVE_PROGRAMS;
+    }
     /* RSX_ENGINE_SHADER_DUMP=<existing dir>: each new pipeline's two programs
      * as <dir>/pipe<handle>.vs.hlsl and .ps.hlsl, the handle being the one
      * RSX_ENGINE_PASS_DUMP's index names, and a guest fragment program's own
@@ -2056,10 +2330,12 @@ static u32 eng_pipeline_get(const rsx_vertex_layout_plan* layout,
 
     g.pipelines[g.n_pipelines].key = key;
     g.pipelines[g.n_pipelines].fp_hash = fp_hash;
+    g.pipelines[g.n_pipelines].native = (u16)(native < ENG_NATIVE_PROGRAMS ? native + 1u : 0u);
+    s_last_native = g.pipelines[g.n_pipelines].native;
     g.pipelines[g.n_pipelines].handle = handle;
     g.pipelines[g.n_pipelines].fixed = (u8)fixed;
     g.pipelines[g.n_pipelines].tex_used =
-        (u16)(fixed ? 0xFFFFu : eng_sampled_units(s_ps_hlsl));
+        (u16)(fixed ? 0xFFFFu : native < ENG_NATIVE_PROGRAMS ? sampled_units : eng_sampled_units(s_ps_hlsl));
     *out_tex_used = g.pipelines[g.n_pipelines].tex_used;
     *out_fp_hash = fp_hash;
     g.n_pipelines++;
@@ -2966,6 +3242,7 @@ static void sink_end(void* user, const rsx_dispatch* r)
                                           &fp_hash);
     EP_MARK(EP_PIPELINE);
     if (!pipeline) return;
+    eng_native_shader_stats(fp_hash);
     if (fp_hash && eng_debug_fp(fp_hash, pipeline)) return;
 
     /* Textures before any pipeline or target binding: a cache refresh can
@@ -3345,130 +3622,6 @@ static const char* const kEngNativeVS =
 "    return Out;\n"
 "}\n";
 
-/* The fragment programs the pass draws with a shader of its own, by the
- * guest program's structural hash (constants left out, so the same for both
- * editions): each one the game's own program written out by hand from its
- * translation (RSX_ENGINE_SHADER_DUMP; docs/RENDERER.md), reading the game's
- * constants (C[i], what this engine collects from the program) and textures
- * (S(unit, uv)) the same way. A program not in the table is drawn with this
- * engine's translation of it, from the same record. */
-typedef struct {
-    u64 fp_hash;
-    const char* name;
-    const char* body;          /* sets o.t0 (and o.t1 when mrt) */
-    int mrt;
-} eng_native_program;
-
-static const eng_native_program kEngNativePrograms[] = {
-    { 0xb232746bc7864749ull, "sprite: texture x colour", "o.t0 = S(0, uv) * col;", 0 },
-    { 0xb9a97ce6812306ebull, "sprite: colour", "o.t0 = col;", 0 },
-    { 0x0a9d5f2af539481full, "sprite: texture-darkened colour",
-      "const float4 tex = S(0, uv);\n"
-      "    o.t0 = float4((tex.a - tex.rgb * tex.a) * (col.rgb * col.a), tex.a * col.a);\n"
-      "    o.t1 = tex;", 1 },
-    { 0x0a5f2826bc7492d5ull, "copy: texture", "o.t0 = S(0, uv);", 0 },
-    { 0x4aee957cd2006214ull, "bloom: bright pass",
-      "const float3 b = saturate(S(0, uv).rgb - C[0].x);\n"
-      "    const float keep = (b.x != C[2].x) * (b.y != C[3].x) * (b.z != C[4].x);\n"
-      "    o.t0 = float4(b * keep, C[1].y);", 0 },
-    { 0xeb9e84f065412dacull, "bloom: 4-tap downsample",
-      "o.t0 = (S(0, uv + C[0].xy) + S(0, uv + C[1].zw) + S(0, uv - C[2].zw) + S(0, uv - C[3].xy)) / 4.0;", 0 },
-    { 0x38d60a2ecfc7e46full, "bloom: combine",
-      "float3 c = S(0, uv).rgb * C[2].x + S(1, uv).rgb * C[0].y;\n"
-      "    c = c * C[4].w + (C[1].x * C[3].w + C[3].xyz);\n"
-      "    o.t0 = float4(c + C[6].x, C[5].x);", 0 },
-    { 0xfc192b89a2eade06ull, "depth of field: blur factor",
-      "const float d = S(1, uv).x;\n"
-      "    const float tn = saturate((d - C[1].x) / (C[0].y - C[0].x));\n"
-      "    const float tf = saturate((d - C[1].z) / (C[0].w - C[0].z));\n"
-      "    const float nearer = tn * tn * (C[2].x - 2.0 * tn), farther = tf * tf * (C[3].x - 2.0 * tf);\n"
-      "    o.t0 = float4(S(0, uv).rgb, farther * C[5].y + C[4].x * (1.0 - nearer));", 0 },
-    { 0x9e5442311c2e6b9full, "depth of field: 4-tap downsample",
-      "o.t0 = (S(0, uv + C[0].xy) + S(0, uv + C[1].zw) + S(0, uv + C[2].xy) + S(0, uv + C[3].zw)) / 4.0;", 0 },
-    { 0x95e5e66b86551caeull, "depth of field: blend",
-      "const float4 sharp = S(0, uv);\n"
-      "    o.t0 = float4(lerp(sharp.rgb, S(1, uv).rgb, sharp.a), C[0].x);", 0 },
-    /* 13 taps: offset C[i].xy, weight C[j].z, as the game pairs them */
-    { 0xe721c77062f5c3b6ull, "gauss 5x5",
-      "static const int2 tap[13] = { int2(0, 6), int2(3, 5), int2(7, 8), int2(1, 9), int2(10, 12), int2(11, 13),\n"
-      "        int2(2, 14), int2(15, 17), int2(16, 18), int2(19, 21), int2(20, 22), int2(4, 23), int2(24, 25) };\n"
-      "    float3 sum = (float3)0;\n"
-      "    [unroll] for (int i = 0; i < 13; i++) sum += S(0, uv + C[tap[i].x].xy).rgb * C[tap[i].y].z;\n"
-      "    o.t0 = float4(sum, S(0, uv + C[2].xy).a);", 0 },
-    /* up to 16 samples towards the centre (C[1].x, C[3].x), C[0].x of them */
-    { 0xa2f8fe6ed13c85adull, "radial blur",
-      "const float2 dir = (float2(C[1].x, C[3].x) - uv) * C[6].x;\n"
-      "    float3 sum = (float3)0;\n"
-      "    [unroll] for (int k = 0; k < 16; k++) sum += S(0, uv + dir * k).rgb * (float)(C[0].x >= k + 1);\n"
-      "    o.t0 = float4(sum / C[32].x * C[33].x + S(0, uv).rgb * (1.0 - C[13].x), C[34].y);", 0 },
-    /* FXAA 3.11, console variant: luma in green, the game's offsets (C[0],
-     * C[2]), direction scales (C[7], C[9], C[12], C[14]), sharpness C[11].z,
-     * threshold C[17].w and level-of-detail constants */
-    { 0xcb6f65c49800f61dull, "fxaa",
-      "const float lumaNw = L(float2(uv.x - C[0].x, uv.y - C[0].y), C[1].x).y;\n"
-      "    const float lumaSe = L(uv + C[2].xy, C[3].x).y;\n"
-      "    const float lumaSw = L(float2(uv.x - C[0].x, uv.y + C[2].y), C[4].x).y;\n"
-      "    const float lumaNe = L(float2(uv.x + C[2].x, uv.y - C[0].y), C[5].x).y + C[6].x;\n"
-      "    const float swMinusNe = lumaSw - lumaNe;\n"
-      "    float2 dir = float2(lumaSe + (swMinusNe - lumaNw), (swMinusNe + lumaNw) - lumaSe);\n"
-      "    dir = abs(dir) > 0.0 ? dir / sqrt(abs(dot(dir, dir))) : (float2)0;\n"
-      "    const float4 rgbyA = (L(uv - dir * C[7].xy, C[8].x) + L(uv + dir * C[9].xy, C[10].x)) / 2.0;\n"
-      "    const float2 dir2 = dir / (min(abs(dir.x), abs(dir.y)) * C[11].z);\n"
-      "    const float4 rgbyB = (rgbyA + (L(uv - dir2 * C[12].zw, C[13].x) + L(uv + dir2 * C[14].zw, C[15].x)) / 2.0) / 2.0;\n"
-      "    const float lumaMin = min(min(lumaSw, lumaNw), min(lumaNe, lumaSe));\n"
-      "    const float lumaMax = max(max(lumaSw, lumaNw), max(lumaNe, lumaSe));\n"
-      "    const float4 rgbyM = L(uv, C[16].x);\n"
-      "    const float rangeM = max(lumaMax, rgbyM.y) - min(lumaMin, rgbyM.y);\n"
-      "    const float twoTap = saturate((float)(rgbyB.y < lumaMin) + (float)(rgbyB.y > lumaMax));\n"
-      "    const float earlyExit = (float)(rangeM / C[17].w < lumaMax);\n"
-      "    const float4 chosen = rgbyA * twoTap + rgbyB * (float)(twoTap == C[18].x);\n"
-      "    o.t0 = chosen * (float)(earlyExit == C[19].x) + rgbyM * earlyExit;", 0 },
-};
-#define ENG_NATIVE_PROGRAMS (sizeof kEngNativePrograms / sizeof kEngNativePrograms[0])
-
-/* %u the program's constant count (at least 1), %s the second target, the
- * body, the second target's NaN guard and the alpha test ("true" when off),
- * as the engine's translation applies them. */
-static const char* const kEngNativePSFormat =
-"struct PSInput {\n"
-"    float4 position : SV_POSITION; float4 col0 : COLOR0; float4 col1 : COLOR1;\n"
-"    float4 fog : FOG;\n"
-"    float4 tc0:TEXCOORD0; float4 tc1:TEXCOORD1; float4 tc2:TEXCOORD2; float4 tc3:TEXCOORD3;\n"
-"    float4 tc4:TEXCOORD4; float4 tc5:TEXCOORD5; float4 tc6:TEXCOORD6; float4 tc7:TEXCOORD7;\n"
-"};\n"
-"Texture2D    rsx_tex[16] : register(t0);\n"
-"SamplerState rsx_samp[16] : register(s0);\n"
-"cbuffer PSConstants : register(b1) { float4 C[%u]; float4 fp_alpha; };\n"
-"struct PSOutput { float4 t0 : SV_TARGET0;%s };\n"
-"#define S(u, p) rsx_tex[u].Sample(rsx_samp[u], (p))\n"
-"#define L(p, lod) rsx_tex[0].SampleLevel(rsx_samp[0], (p), (lod))\n"
-"PSOutput main(PSInput input) {\n"
-"    const float4 col = saturate(input.col0);\n"
-"    const float2 uv = input.tc0.xy;\n"
-"    PSOutput o;\n"
-"    %s\n"
-"    o.t0 = (o.t0 == o.t0) ? o.t0 : (float4)0;\n"
-"%s"
-"    const float a = o.t0.a, ref = fp_alpha.x;\n"
-"    if (!(%s)) discard;\n"
-"    return o;\n"
-"}\n";
-
-static const char* eng_native_alpha_test(const rsx_be_render_state* rs)
-{
-    if (!rs->alpha_test_enable) return "true";
-    switch (rs->alpha_func) {
-    case 0x0200u: return "false";
-    case 0x0201u: return "a < ref";
-    case 0x0202u: return "a == ref";
-    case 0x0203u: return "a <= ref";
-    case 0x0204u: return "a > ref";
-    case 0x0205u: return "a != ref";
-    case 0x0206u: return "a >= ref";
-    default:      return "true";
-    }
-}
-
 /* Without native_pass.cpp in the build (PORT_NATIVE_PASS off) no marker is
  * ever written, and this stands in for it. */
 __attribute__((weak)) const port_native_record* port_native_take(uint32_t id)
@@ -3522,12 +3675,12 @@ static void eng_native_draw(u32 id)
     eng_vertex_layout(&glayout);
     const u32 translated = eng_pipeline_get(&glayout, &rs, rt_fmt, n_targets, &fixed, &tex_used, &fp_hash);
     if (!translated) return;
-    u32 prog = 0;
-    while (prog < ENG_NATIVE_PROGRAMS && (fixed || kEngNativePrograms[prog].fp_hash != fp_hash)) prog++;
-    static const char* only;
-    static int only_read;
-    if (!only_read) { only = getenv("PORT_NATIVE_PROGRAMS"); only_read = 1; }   /* diagnostic: "none" = all by translation */
-    if (only && prog < ENG_NATIVE_PROGRAMS && !strstr(only, kEngNativePrograms[prog].name)) prog = ENG_NATIVE_PROGRAMS;
+    /* The pass's own vertex shader supplies the colour and one texture
+     * coordinate, which is all the hand-written programs (ctrl 0xFF) read;
+     * any other program goes with its translated vertex program (the
+     * pipeline above, a native pixel shader when the table has one). */
+    u32 prog = fixed ? ENG_NATIVE_PROGRAMS : eng_native_find(fp_hash);
+    if (prog < ENG_NATIVE_PROGRAMS && kEngNativePrograms[prog].ctrl != 0xFFu) prog = ENG_NATIVE_PROGRAMS;
     if (dbg && prog == ENG_NATIVE_PROGRAMS) {
         static u64 seen[32];
         static u32 nseen;
@@ -3554,11 +3707,9 @@ static void eng_native_draw(u32 id)
         pipeline = 0;
         for (u32 i = 0; i < s_native_npipes; i++) if (s_native_pipes[i].key == key) pipeline = s_native_pipes[i].pipeline;
         if (!pipeline) {
-            static char native_ps[4096];
+            static char native_ps[16384];
             const eng_native_program* p = &kEngNativePrograms[prog < ENG_NATIVE_PROGRAMS ? prog : 0];
-            snprintf(native_ps, sizeof native_ps, kEngNativePSFormat, nslots,
-                     p->mrt ? " float4 t1 : SV_TARGET1;" : "", p->body,
-                     p->mrt ? "    o.t1 = (o.t1 == o.t1) ? o.t1 : (float4)0;\n" : "", eng_native_alpha_test(&rs));
+            if (!eng_native_ps(native_ps, sizeof native_ps, p, nslots, tex_used & 0xFFFFu, NULL, 0, &rs)) return;
             pipeline = g.be->pipeline_create(g.be->user, kEngNativeVS, dbg == 1 ? kEngNativeDebugPS : native_ps, &rs,
                                              &layout, layout.stride, rt_fmt, n_targets);
             if (!pipeline) {
