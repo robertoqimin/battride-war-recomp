@@ -137,6 +137,7 @@ typedef struct {
     u16 tex_used;           /* units the pixel program samples */
     u64 fp_hash;            /* eng_fp_debug_hash of the guest fragment program */
     u16 native;             /* 1 + its kEngNativePrograms index, 0 = by translation */
+    u16 native_vs;          /* 1 + its kEngNativeVertexPrograms index, 0 = by translation */
 } eng_pipeline;
 
 typedef struct { u32 first, count; } eng_batch;
@@ -1772,9 +1773,12 @@ static u32 eng_sampled_units(const char* ps)
  * editions). The program's constants stay the game's: C[i] is what this
  * engine collects from the program (g.fp_constants) at draw time, the
  * textures are the units the game bound. The 2D and full-screen ones are
- * written by hand; the 3D scene's are transcribed from this engine's
- * translation and checked against it (rsx_native_programs.inc). A program
- * not in the table is drawn with the translation.
+ * written by hand. The 3D scene's are the game's own programs, transcribed
+ * from this engine's translation and checked against it, so they are
+ * generated on your machine from your game's shader dumps
+ * (scripts/shaders/make_tables.py -> src/native/, never published) and
+ * included when present. A program not in the table is drawn with the
+ * translation.
  *
  * PORT_NATIVE_SHADERS=1 (or the native pass, PORT_NATIVE_PASS, on and this
  * unset) draws every pipeline whose program is in the table with it;
@@ -1854,7 +1858,9 @@ static const eng_native_program kEngNativePrograms[] = {
       "    const float earlyExit = (float)(rangeM / C[17].w < lumaMax);\n"
       "    const float4 chosen = rgbyA * twoTap + rgbyB * (float)(twoTap == C[18].x);\n"
       "    o.t0 = chosen * (float)(earlyExit == C[19].x) + rgbyM * earlyExit;", 1, 0xFF, 0 },
-#include "rsx_native_programs.inc"
+#if __has_include("../../src/native/rsx_native_programs.inc")
+#include "../../src/native/rsx_native_programs.inc"
+#endif
 };
 #define ENG_NATIVE_PROGRAMS (sizeof kEngNativePrograms / sizeof kEngNativePrograms[0])
 
@@ -1973,8 +1979,110 @@ static int eng_native_ps(char* out, size_t cap, const eng_native_program* p, u32
     return 1;
 }
 
+/* ---- native vertex programs ------------------------------------------------
+ * The same for the guest vertex programs, by the hash of their ucode
+ * (eng_vp_hash; a vertex program has no inline constants): each body is the
+ * program as this engine's translation computes it, transcribed and checked
+ * against it like the fragment ones (generated locally:
+ * src/native/rsx_native_vertex_programs.inc). The
+ * template supplies in0..in15 (an attribute the layout does not carry reads
+ * as (0, 0, 0, 1), as in the translation), the output registers o[0..15]
+ * starting at (0, 0, 0, 1), the NV40 multiply (vp_mul: 0 times anything is
+ * 0) and its dot products, VT<u> for a vertex-texture fetch (zero when the
+ * unit is not bound as one), and the translation's output map with the
+ * viewport epilogue. Same switches as the fragment programs. */
+typedef struct {
+    u64 vp_hash;
+    const char* name;
+    const char* body;          /* sets o[n] for every output register it writes */
+} eng_native_vertex_program;
+
+static const eng_native_vertex_program kEngNativeVertexPrograms[] = {
+#if __has_include("../../src/native/rsx_native_vertex_programs.inc")
+#include "../../src/native/rsx_native_vertex_programs.inc"
+#endif
+    { 0, NULL, NULL }
+};
+#define ENG_NATIVE_VERTEX_PROGRAMS (sizeof kEngNativeVertexPrograms / sizeof kEngNativeVertexPrograms[0] - 1u)
+
+static u64 eng_vp_hash(const u8* vp_uc, u32 vp_instrs)
+{
+    return vp_uc && vp_instrs ? eng_hash_words(vp_uc, vp_instrs * 16u, 1469598103934665603ull) : 0;
+}
+
+static u32 eng_native_vertex_find(u64 vp_hash)
+{
+    static const char* only;
+    static int only_read;
+    if (!only_read) { only = getenv("PORT_NATIVE_PROGRAMS"); only_read = 1; }
+    if (!vp_hash || (only && !strcmp(only, "none"))) return ENG_NATIVE_VERTEX_PROGRAMS;
+    u32 i = 0;
+    while (i < ENG_NATIVE_VERTEX_PROGRAMS && kEngNativeVertexPrograms[i].vp_hash != vp_hash) i++;
+    if (i < ENG_NATIVE_VERTEX_PROGRAMS && only && !strstr(only, kEngNativeVertexPrograms[i].name))
+        return ENG_NATIVE_VERTEX_PROGRAMS;
+    return i;
+}
+
+/* The vertex shader for a native vertex program and this pipeline's input
+ * layout and vertex-texture units. Returns 0 when it does not fit in cap. */
+static int eng_native_vs(char* out, size_t cap, const eng_native_vertex_program* p, u32 input_mask, u32 vtex_mask)
+{
+    size_t n = 0;
+#define ENG_VS_PUT(...) do { const int k_ = snprintf(out + n, cap - n, __VA_ARGS__); \
+        if (k_ < 0 || (size_t)k_ >= cap - n) return 0; n += (size_t)k_; } while (0)
+    ENG_VS_PUT("struct VSInput {\n");
+    if (!(input_mask & 0xFFFFu)) ENG_VS_PUT("    uint vertex_id:SV_VertexID;\n");
+    for (u32 a = 0; a < 16; a++) if (input_mask & (1u << a)) ENG_VS_PUT("    float4 a%u:ATTR%u;\n", a, a);
+    ENG_VS_PUT("};\n"
+        "struct VSOutput {\n"
+        "    float4 pos:SV_Position; float4 col0:COLOR0; float4 col1:COLOR1;\n"
+        "    float4 fog:FOG;\n"
+        "    float4 t0:TEXCOORD0; float4 t1:TEXCOORD1; float4 t2:TEXCOORD2; float4 t3:TEXCOORD3;\n"
+        "    float4 t4:TEXCOORD4; float4 t5:TEXCOORD5; float4 t6:TEXCOORD6; float4 t7:TEXCOORD7;\n"
+        "    float4 t8:TEXCOORD8; float4 t9:TEXCOORD9;\n"
+        "};\n"
+        "cbuffer VPConst : register(b0) {\n"
+        "    float4 vp_c[512];\n"
+        "    float4 vp_posscale;\n"
+        "    float4 vp_posoffset;\n"
+        "};\n"
+        "float vp_mul1(float a, float b) { return (a == 0.0 || b == 0.0) ? 0.0 : a * b; }\n"
+        "float2 vp_mul(float2 a, float2 b) { return float2(vp_mul1(a.x, b.x), vp_mul1(a.y, b.y)); }\n"
+        "float3 vp_mul(float3 a, float3 b) { return float3(vp_mul1(a.x, b.x), vp_mul1(a.y, b.y), vp_mul1(a.z, b.z)); }\n"
+        "float4 vp_mul(float4 a, float4 b) { return float4(vp_mul1(a.x, b.x), vp_mul1(a.y, b.y), vp_mul1(a.z, b.z), vp_mul1(a.w, b.w)); }\n"
+        "float vp_dot3(float3 a, float3 b) { float3 m = vp_mul(a, b); return m.x + m.y + m.z; }\n"
+        "float vp_dot4(float4 a, float4 b) { float4 m = vp_mul(a, b); return m.x + m.y + m.z + m.w; }\n");
+    for (u32 u = 0; u < 4; u++) {
+        if (vtex_mask & (1u << u))
+            ENG_VS_PUT("Texture2D rsx_vtex%u : register(t%u);\nSamplerState rsx_vsamp%u : register(s%u);\n"
+                       "float4 VT%u(float4 c) { return rsx_vtex%u.SampleLevel(rsx_vsamp%u, c.xy, 0.0); }\n",
+                       u, 16u + u, u, u, u, u, u);
+        else
+            ENG_VS_PUT("float4 VT%u(float4 c) { return float4(0, 0, 0, 0); }\n", u);
+    }
+    ENG_VS_PUT("VSOutput main(VSInput input) {\n");
+    for (u32 a = 0; a < 16; a++) {
+        if (input_mask & (1u << a)) ENG_VS_PUT("    const float4 in%u = input.a%u;\n", a, a);
+        else ENG_VS_PUT("    const float4 in%u = float4(0, 0, 0, 1);\n", a);
+    }
+    ENG_VS_PUT("    float4 o[16];\n"
+        "    [unroll] for (int _j = 0; _j < 16; _j++) o[_j] = float4(0, 0, 0, 1);\n"
+        "    %s\n"
+        "    VSOutput Out;\n"
+        "    const float4 _p = o[0];\n"
+        "    Out.pos = float4(_p.xyz * vp_posscale.xyz + _p.w * vp_posoffset.xyz, _p.w);\n"
+        "    Out.col0 = o[1]; Out.col1 = o[2]; Out.fog = o[5].xxxx;\n"
+        "    Out.t0 = o[7]; Out.t1 = o[8]; Out.t2 = o[9]; Out.t3 = o[10];\n"
+        "    Out.t4 = o[11]; Out.t5 = o[12]; Out.t6 = o[13]; Out.t7 = o[14];\n"
+        "    Out.t8 = o[15]; Out.t9 = o[6];\n"
+        "    return Out;\n"
+        "}\n", p->body);
+#undef ENG_VS_PUT
+    return 1;
+}
+
 /* The last pipeline eng_pipeline_get returned: 1 + its native program, or 0. */
-static u16 s_last_native;
+static u16 s_last_native, s_last_native_vs;
 
 /* PORT_NATIVE_DEBUG (any value): every 20000 draws of the engine, how many
  * drew with each native program and which programs went by translation. */
@@ -1983,8 +2091,9 @@ static void eng_native_shader_stats(u64 fp_hash)
     static int on = -1;
     if (on < 0) on = getenv("PORT_NATIVE_DEBUG") != NULL && eng_native_shaders_on();
     if (!on || !fp_hash) return;
-    static u32 by_program[ENG_NATIVE_PROGRAMS + 1], draws;
+    static u32 by_program[ENG_NATIVE_PROGRAMS + 1], draws, vs_native;
     static u64 tr_hash[48];
+    if (s_last_native_vs) vs_native++;
     static u32 tr_count[48], tr_n;
     by_program[s_last_native ? s_last_native - 1u : ENG_NATIVE_PROGRAMS]++;
     if (!s_last_native) {
@@ -1996,13 +2105,13 @@ static void eng_native_shader_stats(u64 fp_hash)
     if (++draws < 20000u) return;
     u32 native = 0;
     for (u32 i = 0; i < ENG_NATIVE_PROGRAMS; i++) native += by_program[i];
-    fprintf(stderr, "[native-shaders] %u draws: %u native, %u by translation", draws, native,
-            by_program[ENG_NATIVE_PROGRAMS]);
+    fprintf(stderr, "[native-shaders] %u draws: vertex %u native; pixel %u native, %u by translation", draws,
+            vs_native, native, by_program[ENG_NATIVE_PROGRAMS]);
     for (u32 i = 0; i < tr_n; i++)
         fprintf(stderr, "%s %016llx %u", i ? ";" : " (", (unsigned long long)tr_hash[i], tr_count[i]);
     fprintf(stderr, "%s\n", tr_n ? ")" : "");
     memset(by_program, 0, sizeof by_program);
-    draws = tr_n = 0;
+    draws = tr_n = vs_native = 0;
 }
 
 /* The pipeline for this draw, built once per distinct key. A negative result
@@ -2224,6 +2333,7 @@ static u32 eng_pipeline_get(const rsx_vertex_layout_plan* layout,
             *out_tex_used = g.pipelines[i].tex_used;
             *out_fp_hash = g.pipelines[i].fp_hash;
             s_last_native = g.pipelines[i].native;
+            s_last_native_vs = g.pipelines[i].native_vs;
             return g.pipelines[i].handle;
         }
     if (g.n_pipelines >= ENG_MAX_PIPELINES) return 0;
@@ -2235,6 +2345,8 @@ static u32 eng_pipeline_get(const rsx_vertex_layout_plan* layout,
     /* A program with a native shader (kEngNativePrograms) draws with it, the
      * translated vertex program in front, unless this pipeline needs
      * something the native template does not do: those keep the translation. */
+    const u64 vp_hash = fixed ? 0 : eng_vp_hash(vp_uc, vp_instrs);
+    u32 native_vs = fixed || !eng_native_shaders_on() ? ENG_NATIVE_VERTEX_PROGRAMS : eng_native_vertex_find(vp_hash);
     u32 native = ENG_NATIVE_PROGRAMS;
     if (!fixed && eng_native_shaders_on() && (native = eng_native_find(fp_hash)) < ENG_NATIVE_PROGRAMS) {
         const eng_native_program* p = &kEngNativePrograms[native];
@@ -2258,9 +2370,13 @@ static u32 eng_pipeline_get(const rsx_vertex_layout_plan* layout,
             snprintf(s_vs_hlsl, sizeof s_vs_hlsl, "%s", kEngFixedVS);
             snprintf(s_ps_hlsl, sizeof s_ps_hlsl, "%s", kEngFixedPS);
         } else {
-            vi = rsx_vp_decompile_compact_ex(vp_uc, vp_instrs * 16u, vtex_mask,
-                                             layout->mask, s_vs_hlsl,
-                                             sizeof s_vs_hlsl);
+            if (native_vs < ENG_NATIVE_VERTEX_PROGRAMS)
+                vi = eng_native_vs(s_vs_hlsl, sizeof s_vs_hlsl, &kEngNativeVertexPrograms[native_vs],
+                                   layout->mask, vtex_mask) ? 1 : -1;
+            else
+                vi = rsx_vp_decompile_compact_ex(vp_uc, vp_instrs * 16u, vtex_mask,
+                                                 layout->mask, s_vs_hlsl,
+                                                 sizeof s_vs_hlsl);
             if (native < ENG_NATIVE_PROGRAMS) {
                 nconst = g.fp_constants.count;
                 fi = eng_native_ps(s_ps_hlsl, sizeof s_ps_hlsl, &kEngNativePrograms[native],
@@ -2285,10 +2401,13 @@ static u32 eng_pipeline_get(const rsx_vertex_layout_plan* layout,
         if (vi > 0 && fi > 0)
             handle = g.be->pipeline_create(g.be->user, s_vs_hlsl, s_ps_hlsl, rs,
                                            layout, layout->stride, rt_fmt, rt_count);
-        if (handle || native == ENG_NATIVE_PROGRAMS || vi <= 0) break;
-        fprintf(stderr, "[native-shaders] fp %016llx ('%s') did not build, by translation:\n%s\n",
-                (unsigned long long)fp_hash, kEngNativePrograms[native].name, s_ps_hlsl);
+        if (handle || (native == ENG_NATIVE_PROGRAMS && native_vs == ENG_NATIVE_VERTEX_PROGRAMS)) break;
+        fprintf(stderr, "[native-shaders] fp %016llx / vp %016llx did not build with native shaders, by translation:\n%s\n%s\n",
+                (unsigned long long)fp_hash, (unsigned long long)vp_hash,
+                native_vs < ENG_NATIVE_VERTEX_PROGRAMS ? s_vs_hlsl : "",
+                native < ENG_NATIVE_PROGRAMS ? s_ps_hlsl : "");
         native = ENG_NATIVE_PROGRAMS;
+        native_vs = ENG_NATIVE_VERTEX_PROGRAMS;
     }
     /* RSX_ENGINE_SHADER_DUMP=<existing dir>: each new pipeline's two programs
      * as <dir>/pipe<handle>.vs.hlsl and .ps.hlsl, the handle being the one
@@ -2313,9 +2432,9 @@ static u32 eng_pipeline_get(const rsx_vertex_layout_plan* layout,
                 snprintf(path, sizeof path, "%s/pipe%u.fp.txt", dir, handle);
                 if ((f = fopen(path, "w"))) {
                     fprintf(f, "location %u offset 0x%08X size %u ctrl 0x%08X\n"
-                               "fp %016llx\n",
+                               "fp %016llx\nvp %016llx\n",
                             fp_loc, fp_off, fp_size, fp_ctrl,
-                            (unsigned long long)fp_hash);
+                            (unsigned long long)fp_hash, (unsigned long long)vp_hash);
                     fclose(f);
                 }
             }
@@ -2331,7 +2450,10 @@ static u32 eng_pipeline_get(const rsx_vertex_layout_plan* layout,
     g.pipelines[g.n_pipelines].key = key;
     g.pipelines[g.n_pipelines].fp_hash = fp_hash;
     g.pipelines[g.n_pipelines].native = (u16)(native < ENG_NATIVE_PROGRAMS ? native + 1u : 0u);
+    g.pipelines[g.n_pipelines].native_vs =
+        (u16)(native_vs < ENG_NATIVE_VERTEX_PROGRAMS ? native_vs + 1u : 0u);
     s_last_native = g.pipelines[g.n_pipelines].native;
+    s_last_native_vs = g.pipelines[g.n_pipelines].native_vs;
     g.pipelines[g.n_pipelines].handle = handle;
     g.pipelines[g.n_pipelines].fixed = (u8)fixed;
     g.pipelines[g.n_pipelines].tex_used =

@@ -22,6 +22,7 @@
 
 # Sources and metadata generated from the game.
 /src/recomp/
+/src/native/
 /spu/
 /analysis/
 /.generate-*/

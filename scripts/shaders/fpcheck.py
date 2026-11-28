@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check a native body (port/graphics/rsx_native_programs.inc) against the
+"""Check a native body (src/native/, made by make_tables.py) against the
 engine's translation it came from (fp2native.py): interpret both, the
 translation with its register file, write masks and conditional writes, on
 random inputs, constants and textures, and compare every target and the
@@ -59,6 +59,11 @@ def hmin(a, b):
 def mul(a, b):
     try: return a * b
     except OverflowError: return float('nan')
+def vmul(a, b):
+    """NV40 vertex multiply: 0 times anything is 0."""
+    if a == 0.0 or b == 0.0: return 0.0
+    return mul(a, b)
+
 def add(a, b):
     r = a + b
     return r
@@ -88,9 +93,12 @@ class Machine:
                 name = r[1] if r[1] in ('r', 'h') else r[1]
                 return list(self.regs.get((r[1], r[2]), [0.0] * 4))
             raise ValueError(r)
+        if k == 'vec':                         # v[k] of a vertex program
+            return list(self.inp[n[1]])
         if k == 'id':
             nm = n[1]
             if nm in self.vars: return list(self.vars[nm])
+            if re.fullmatch(r'in\d+', nm): return list(self.inp[nm])
             if nm == 'col': return [sat(x) for x in self.inp['col0']]
             if nm == 'input': return ('input',)
             if nm in ('fp_constants', 'rsx_tex', 'rsx_samp'): return (nm,)
@@ -105,6 +113,7 @@ class Machine:
         if k == 'index':
             b = n[1]
             if b == ('id', 'fp_constants') or b == ('id', 'C'): return list(self.C[int(n[2][1])])
+            if b == ('id', 'vp_c'): return list(self.VC[int(n[2][1])])
             raise ValueError(n)
         if k == 'neg': return [-x for x in self.ev(n[1])]
         if k == 'cast':
@@ -134,8 +143,21 @@ class Machine:
                 if meth == 'Sample': return self.tex(unit, self.ev(n[2][1]))
                 if meth == 'SampleLevel': return self.tex(unit, self.ev(n[2][1]), lod=self.ev(n[2][2])[0])
                 raise ValueError(meth)
+            if fn[0] == 'member' and fn[1][0] == 'id' and fn[1][1].startswith('rsx_vtex'):
+                return self.tex(100 + int(fn[1][1][8:]), self.ev(n[2][1]), lod=0.0)
             name = fn[1]
             args = [self.ev(a) for a in n[2]]
+            if re.fullmatch(r'VT\d+', name):
+                return self.tex(100 + int(name[2:]), args[0][:2], lod=0.0)
+            if name == 'vp_mul1': return [vmul(args[0][0], args[1][0])]
+            if name == 'vp_mul':
+                a, b = lanes2(*args); return [vmul(x, y) for x, y in zip(a, b)]
+            if name in ('vp_dot3', 'vp_dot4'):
+                w = 3 if name == 'vp_dot3' else 4
+                a, b = bc(args[0], 4)[:w], bc(args[1], 4)[:w]
+                t = 0.0
+                for x, y in zip(a, b): t = t + vmul(x, y)
+                return [t]
             m = re.fullmatch(r'(T|TP|SL|_rsx_shadow)(\d+)', name)
             if m:
                 kind, unit = m.group(1), int(m.group(2))
@@ -162,7 +184,7 @@ class Machine:
                 for x, y in zip(a, b): s = s + mul(x, y)
                 return [s]
             if name == 'any': return [float(any(x != 0.0 for x in args[0]))]
-            uni = {'abs': abs, 'floor': floor, 'saturate': sat, 'sqrt': sqrt, 'log2': log2, 'exp2': exp2,
+            uni = {'sign': lambda x: x if x != x else float((x > 0) - (x < 0)), 'abs': abs, 'floor': floor, 'saturate': sat, 'sqrt': sqrt, 'log2': log2, 'exp2': exp2,
                    'rsqrt': lambda x: div(1.0, sqrt(x)), 'frac': lambda x: x - floor(x),
                    'sin': safe(math.sin), 'cos': safe(math.cos), 'trunc': lambda x: float(math.trunc(x)) if x == x and abs(x) != float('inf') else x}
             if name in uni: return [uni[name](x) for x in args[0]]
@@ -177,9 +199,12 @@ class Machine:
 
 def run_translation(path, m):
     src = open(path).read()
-    body = src[src.index(' main(PSInput'):]
+    vertex = ' main(VSInput' in src
+    body = src[src.index(' main(VSInput' if vertex else ' main(PSInput'):]
     lines = [l.strip() for l in body.split('\n')]
     rn = RegName(); outs = {}; killed = False
+    if vertex:
+        for j in range(16): m.regs[('o', j)] = [0.0, 0.0, 0.0, 1.0]
     i = 0
     while i < len(lines):
         ln = lines[i]; i += 1
@@ -201,7 +226,7 @@ def run_translation(path, m):
                     j = COMP.index(ch)
                     if p[j] != 0.0: cur[j] = v[j]
                 continue
-            dm = re.match(r'([rh])\[(\d+)\]\.([xyzw]+) = _v\.[xyzw]+;', rest)
+            dm = re.match(r'([rho])\[(\d+)\]\.([xyzw]+) = _v\.[xyzw]+;', rest)
             cm = re.match(r'(cc[01])\.([xyzw]+) = _v\.[xyzw]+;', rest)
             key, mask = ((dm.group(1), int(dm.group(2))), dm.group(3)) if dm else ((cm.group(1), 0), cm.group(2))
             cur = m.regs.setdefault(key, [0.0] * 4)
@@ -212,10 +237,13 @@ def run_translation(path, m):
         elif ln.startswith('float4 _o'):
             mm = re.match(r'float4 _o(\d?) = ([rh])\[(\d+)\];', ln)
             outs[int(mm.group(1) or 0)] = list(m.regs.get((mm.group(2), int(mm.group(3))), [0.0] * 4))
+    if vertex:
+        outs = {j: m.regs[('o', j)] for j in range(16)}
     return outs, killed
 
-def run_native(body, m):
-    outs = {}; killed = False
+def run_native(body, m, vertex=False):
+    outs = {j: [0.0, 0.0, 0.0, 1.0] for j in range(16)} if vertex else {}
+    killed = False
     for ln in body.strip().split('\n'):
         ln = ln.strip()
         ln2 = re.sub(r'IP\((tc\d)\)', r'(input.\1 * _rsx_inv_w(input.position))', ln)
@@ -226,7 +254,7 @@ def run_native(body, m):
         if mm:
             if m.ev(P(mm.group(1), {}).expr())[0] != 0.0: killed = True
             continue
-        mm = re.match(r'o\.t(\d) = (.*);$', ln2)
+        mm = re.match(r'o\.t(\d) = (.*);$', ln2) or re.match(r'o\[(\d+)\] = (.*);$', ln2)
         if mm:
             outs[int(mm.group(1))] = bc(m.ev(P(mm.group(2), {}).expr()), 4); continue
         raise ValueError(ln)
@@ -244,6 +272,8 @@ def check(path, body, trials=300, report=print):
     src = open(path).read()
     nconst = int(re.search(r'fp_constants\[(\d+)\]', src).group(1)) if 'fp_constants[' in src else 1
     shadow = set(int(u) for u in re.findall(r'float4 _rsx_shadow(\d+)\(float3', src))
+    vertex = ' main(VSInput' in src
+    attrs = set(int(a) for a in re.findall(r'float4 a(\d+):ATTR', src))
     rng = random.Random(1)
     bad = 0
     for t in range(trials):
@@ -252,12 +282,15 @@ def check(path, body, trials=300, report=print):
         inputs = {('tc%d' % k): vec() for k in range(10)}
         inputs['col0'] = vec(); inputs['col1'] = vec(); inputs['fog'] = vec()
         inputs['position'] = [rng.uniform(0, 1280), rng.uniform(0, 720), rng.uniform(0, 1), rng.uniform(0.25, 4.0)]
+        for k in range(16):
+            inputs['in%d' % k] = vec() if k in attrs else [0.0, 0.0, 0.0, 1.0]
         consts = [vec() for _ in range(max(nconst, 1))]
+        vconsts = [vec() for _ in range(512)] if vertex else []
         seed = rng.randrange(1000)
-        a = Machine(inputs, consts, seed); a.shadow = shadow
-        b = Machine(inputs, consts, seed); b.shadow = shadow
+        a = Machine(inputs, consts, seed); a.shadow = shadow; a.VC = vconsts
+        b = Machine(inputs, consts, seed); b.shadow = shadow; b.VC = vconsts
         oa, ka = run_translation(path, a)
-        ob, kb = run_native(body, b)
+        ob, kb = run_native(body, b, vertex)
         ok = ka == kb and (ka or (sorted(oa) == sorted(ob) and all(same(x, y) for k in oa for x, y in zip(oa[k], ob[k]))))
         if not ok:
             bad += 1

@@ -23,7 +23,7 @@ import re, sys
 COMP = 'xyzw'
 
 # ---- expression parser ------------------------------------------------------
-TOK = re.compile(r'\s*(\d+\.\d*(?:e[-+]?\d+)?|\d+|[A-Za-z_]\w*|<=|>=|==|!=|[-+*/<>?:(),.\[\]])')
+TOK = re.compile(r'\s*(\d+(?:\.\d*)?(?:e[-+]?\d+)?|[A-Za-z_]\w*|<=|>=|==|!=|[-+*/<>?:(),.\[\]])')
 
 def tokenize(s):
     out, pos = [], 0
@@ -85,12 +85,29 @@ class P:
         if t == '(':
             e = self.expr(); self.take(')'); return e
         if re.fullmatch(r'\d.*', t): return ('num', t)
-        if t in ('r', 'h') and self.peek() == '[':
+        if t == 'v' and self.peek() == '[':
             self.take('['); n = int(self.take()); self.take(']')
-            return ('reg', self.regs.get((t, n), [None]*4))
+            return ('vec', 'in%d' % n)
+        if t in ('r', 'h', 'o') and self.peek() == '[':
+            self.take('['); n = int(self.take()); self.take(']')
+            return ('reg', self.regs.get((t, n), default_lanes(t)))
         if t in ('cc0', 'cc1'):
             return ('reg', self.regs.get((t, 0), [None]*4))
         return ('id', t)
+
+class Instr:
+    def __init__(self, ast, mask, dest):
+        self.ast, self.mask, self.dest = ast, mask, dest
+        self.demand = set(); self.sites = 0
+        self.idx = None; self.inline = False
+
+# A vertex program's output registers start as (0, 0, 0, 1): the w lane of
+# one never written reads as this constant.
+ONE = Instr(('num', '1.0'), 'w', None)
+ONE.inline = True
+
+def default_lanes(reg):
+    return [None, None, None, (ONE, 'w')] if reg == 'o' else [None] * 4
 
 # ---- recognition of the translator's forms ----------------------------------
 def key(n): return repr(n)
@@ -102,6 +119,14 @@ def recognise(n):
     k = n[0]
     if k == 'index' and n[1] == ('id', 'fp_constants'):
         return ('vec', 'C[%s]' % n[2][1])
+    if k == 'index' and n[1] == ('id', 'vp_c'):
+        return ('vec', 'vp_c[%s]' % n[2][1])
+    if k == 'call' and n[1][0] == 'member' and n[1][1][0] == 'id' and n[1][1][1].startswith('rsx_vtex') \
+            and n[1][2] == 'SampleLevel':
+        c = n[2][1]
+        if c[0] == 'swz' and c[2] == 'xy':
+            return ('tex', 'VT' + n[1][1][1][len('rsx_vtex'):], [c[1]], 4)
+        raise SyntaxError('vertex texture form %r' % (n,))
     if k == 'member' and n[1] == ('id', 'input'):
         return ('vec', 'input.' + n[2])
     if k == 'bin' and n[1] == '*' and n[2][0] == 'vec' and n[2][1].startswith('input.tc') \
@@ -132,9 +157,10 @@ def recognise(n):
         raise SyntaxError('shadow form %r' % (n,))
     return n
 
-SCALAR_FNS = {'dot'}
+SCALAR_FNS = {'dot', 'vp_dot3', 'vp_dot4'}
 LANEWISE_FNS = {'abs', 'floor', 'frac', 'saturate', 'max', 'min', 'sqrt', 'rsqrt', 'exp2', 'log2', 'lerp',
-                'sign', 'sin', 'cos', 'any', 'all', 'pow', 'ddx', 'ddy', 'clamp', 'step', 'round', 'trunc'}
+                'sign', 'sin', 'cos', 'any', 'all', 'pow', 'ddx', 'ddy', 'clamp', 'step', 'round', 'trunc',
+                'vp_mul'}
 
 def width(n):
     k = n[0]
@@ -158,15 +184,11 @@ def width(n):
     raise ValueError(k)
 
 # ---- the program --------------------------------------------------------------
-class Instr:
-    def __init__(self, ast, mask, dest):
-        self.ast, self.mask, self.dest = ast, mask, dest
-        self.demand = set(); self.sites = 0
-        self.idx = None; self.inline = False
 
 def parse_program(path):
     src = open(path).read()
-    body = src[src.index(' main(PSInput'):]
+    vertex = ' main(VSInput' in src
+    body = src[src.index(' main(VSInput' if vertex else ' main(PSInput'):]
     lines = [l.strip() for l in body.split('\n')]
     regs = {}
     instrs, kills, outs = [], [], []
@@ -189,14 +211,14 @@ def parse_program(path):
                 old = ('reg', list(regs.get(rk, [None]*4)))
                 ast = ('?', ('bin', '!=', cond, ('num', '0.0')), ast, old)
             else:
-                dm = re.match(r'([rh])\[(\d+)\]\.([xyzw]+) = _v\.[xyzw]+;', rest)
+                dm = re.match(r'([rho])\[(\d+)\]\.([xyzw]+) = _v\.[xyzw]+;', rest)
                 cm = re.match(r'(cc[01])\.([xyzw]+) = _v\.[xyzw]+;', rest)
                 if dm: rk = (dm.group(1), int(dm.group(2))); mask = dm.group(3)
                 elif cm: rk = (cm.group(1), 0); mask = cm.group(2)
                 else: raise SyntaxError(text)
             ins = Instr(recognise(ast), mask, rk)
             ins.idx = len(instrs); instrs.append(ins)
-            lanes = list(regs.get(rk, [None]*4))
+            lanes = list(regs.get(rk, default_lanes(rk[0])))
             for ch in mask: lanes[COMP.index(ch)] = (ins, ch)
             regs[rk] = lanes
         elif ln.startswith('if (') and ln.endswith('discard;') and '_rsx_' not in ln:
@@ -204,8 +226,11 @@ def parse_program(path):
         elif ln.startswith('float4 _o'):
             m = re.match(r'float4 _o(\d?) = ([rh])\[(\d+)\];', ln)
             outs.append((int(m.group(1) or 0), ('reg', list(regs.get((m.group(2), int(m.group(3))), [None]*4)))))
+    if vertex:
+        # every output register written, whole (unwritten lanes at their start value)
+        outs = [(k[1], ('reg', regs[k])) for k in sorted(regs, key=lambda k: k[1]) if k[0] == 'o']
     n_const = re.search(r'float4 fp_constants\[(\d+)\]', src)
-    return instrs, kills, outs, int(n_const.group(1)) if n_const else 0
+    return instrs, kills, outs, int(n_const.group(1)) if n_const else 0, vertex
 
 # ---- emission -----------------------------------------------------------------
 PREC = {'?': 0, '==': 1, '!=': 1, '<': 2, '>': 2, '<=': 2, '>=': 2, '+': 3, '-': 3, '*': 4, '/': 4}
@@ -297,6 +322,15 @@ class Emitter:
                 wa = width(n[2][0])
                 a = self.emit(n[2][0], COMP[:wa])[0]; b = self.emit(n[2][1], COMP[:wa])[0]
                 return 'dot(%s, %s)' % (a, b), 1, ATOMP
+            if fn in ('vp_dot3', 'vp_dot4'):
+                lanes2 = 'xyz' if fn == 'vp_dot3' else 'xyzw'
+                a = self.bcast(n[2][0], lanes2); b = self.bcast(n[2][1], lanes2)
+                return '%s(%s, %s)' % (fn, a, b), 1, ATOMP
+            if fn == 'vp_mul':
+                wa, wb = self.emit(n[2][0], lanes)[1], self.emit(n[2][1], lanes)[1]
+                if wa == 1 and wb == 1:
+                    return 'vp_mul1(%s, %s)' % (self.emit(n[2][0], lanes)[0], self.emit(n[2][1], lanes)[0]), 1, ATOMP
+                return 'vp_mul(%s, %s)' % (self.bcast(n[2][0], lanes), self.bcast(n[2][1], lanes)), len(lanes), ATOMP
             if fn in ('any', 'all'):
                 a, w, _ = self.emit(n[2][0], 'xyzw')
                 return ('%s(%s)' % (fn, a), 1, ATOMP) if w > 1 else (a, 1, 1)
@@ -305,13 +339,19 @@ class Emitter:
             return '%s(%s)' % (fn, ', '.join(x[0] for x in parts)), max(x[1] for x in parts), ATOMP
         raise ValueError(k)
 
+def _bcast(self, n, lanes):
+    t, w, p = self.emit(n, lanes)
+    if w == 1 and len(lanes) > 1: return '(float%d)(%s)' % (len(lanes), t)
+    return t
+Emitter.bcast = _bcast
+
 def size(n):
     if not isinstance(n, tuple): return 0
     if n[0] == 'reg': return 1
     return 1 + sum(size(c) if isinstance(c, tuple) else sum(size(x) for x in c) if isinstance(c, list) else 0 for c in n[1:])
 
 def transcribe(path):
-    instrs, kills, outs, n_const = parse_program(path)
+    instrs, kills, outs, n_const, vertex = parse_program(path)
     col = Emitter(True)
     # demand: outputs and kills, then backwards through the writes
     for _, r in outs: col.emit(r, 'xyzw')
@@ -356,7 +396,8 @@ def transcribe(path):
         lines.append('if (%s) discard;' % em.emit(kills[ki][1], 'xyzw')[0]); ki += 1
     for k, r in outs:
         t, w, _ = em.emit(r, 'xyzw')
-        lines.append('o.t%d = %s;' % (k, t if w == 4 else '(float4)(%s)' % t))
+        t = t if w == 4 else '(float4)(%s)' % t
+        lines.append(('o[%d] = %s;' if vertex else 'o.t%d = %s;') % (k, t))
     return lines, len(outs), n_const
 
 ATOM_RE = r'(?:[A-Za-z_]\w*(?:\[\d+\])?(?:\.[xyzw]+)?|\d+\.\d*)'
