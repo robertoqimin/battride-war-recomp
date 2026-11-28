@@ -2,8 +2,8 @@
  *
  * Each body is the game's program as this engine's translation computes it,
  * transcribed by scripts/shaders/fp2native.py from an RSX_ENGINE_SHADER_DUMP
- * of the route logos -> fight (normal edition; the hashes are the same in
- * Premium) and checked against that translation by scripts/shaders/fpcheck.py
+ * of the route logos -> fight (normal edition, then the two that only
+ * Premium draws; the hashes are the same in both) and checked against that translation by scripts/shaders/fpcheck.py
  * (random inputs, constants and textures; outputs and kills identical). The
  * constants stay the game's: C[i] is what this engine collects from the
  * program at draw time. The template (eng_native_ps) supplies T<u> / TP<u> /
@@ -1787,3 +1787,26 @@
       "    o.t2 = float4(v44.x, v44.y, v44.z, v4.w);\n"
       "    o.t3 = v18;"
       , 4, 0x40, 33 },
+    /* Premium only */
+    { 0x9b2634a316f7758bull, "scene: 3 targets, units 0, alpha kill",
+      "const float4 v0 = T0(input.tc0);\n"
+      "    if ((float)(v0.w * C[0].x < C[1].x) != 0) discard;\n"
+      "    const float v5 = input.tc6.z / input.tc6.w * C[2].x;\n"
+      "    const float v7 = 1.0 / C[3].z * 4.0;\n"
+      "    const float v10 = trunc(v5);\n"
+      "    const float3 v12 = saturate(v0.xyz * input.tc7.xyz);\n"
+      "    const float v14 = input.tc7.w * C[4].x;\n"
+      "    const float v15 = (v5 - v10) * C[5].y;\n"
+      "    const float3 v18 = (C[6].xyz - v12) * C[8].www + v12;\n"
+      "    const float v21 = ((input.tc6.z - C[9].x) * 8.0) * v7 * 8.0;\n"
+      "    o.t0 = float4(v18.x, v18.y, v18.z, v0.w * v14);\n"
+      "    o.t1 = float4(v21, v10, trunc(v15), C[7].w) * C[10].xxxx;\n"
+      "    o.t2 = float4(v15, v7, 0.0, v14);"
+      , 3, 0x40, 11 },
+    { 0x4b7c0207a5984319ull, "scene: 1 target, colour only",
+      "const float v1 = col.y + col.x;\n"
+      "    const float v5 = ((float)(col.z > -v1)) - ((float)(col.z < -v1));\n"
+      "    const float v7 = max((input.tc3.x * v5 - v5), C[0].x);\n"
+      "    const float3 v11 = col.xyz * input.tc3.x - (1.0 / ((v7 * v7) * v7 + C[1].x) * 4.0);\n"
+      "    o.t0 = float4(v11.x + C[2].x, v11.y + C[2].x, v11.z + C[2].x, col.w);"
+      , 1, 0x40, 3 },
