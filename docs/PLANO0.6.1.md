@@ -319,7 +319,7 @@ Estas ideias não dependem do port do infamous2. Saem do profile do Battride e d
 > **Feito em 29/11, ligado por padrão** (`PORT_PPU_LOOKUP_CACHE=0` desliga). Chaves de um contador, inserção só no fim
 > e lista duplamente encadeada: o acerto é conferido em O(1). `check`: 10 milhões de buscas, 0 diferenças, 99,98%
 > respondidas pelo cache. Seis pares sem PGO: pior 5 s 42,6 → 43,7 fps (todas as partidas com cache acima de todas
-> sem); ajustado pelos desenhos, −0,87 ms por quadro (~4,6%). Falta medir com PGO e rodar na Premium (código igual).
+> sem); ajustado pelos desenhos, −0,87 ms por quadro (~4,6%). Premium: `check` com 5 milhões de buscas, 0 diferenças. Falta medir com PGO.
 > Detalhes em `docs/PERFORMANCE.md`; teste em `tests/test_ppu_lookup.sh`.
 
 A busca é limitada por latência, então o caminho é **não andar pela lista**. Em vez de invalidar o cache em toda
@@ -341,7 +341,7 @@ com um contador de geração.
 > **`func_0042D188` feita em 29/11, ligada por padrão** (`PORT_PPU_PAIR_TEST=0` desliga). 89,3% dos pares saem antes de
 > salvar registradores; `check`: 32 milhões, 0 diferenças; 400 mil pares sorteados contra a original. Cinco pares sem
 > PGO: pior 5 s 43,8 → 45,2 fps (todas as partidas acima de todas sem); ajustado pelos desenhos, de 0,3 a 0,5 ms por
-> quadro. Falta medir com PGO e rodar na Premium. Próximas do perfil: `func_005AAC60`, `func_003CA768`, `func_005C79B4`.
+> quadro. Premium: `check` com 35 milhões, 0 diferenças. Falta medir com PGO. Próximas do perfil: `func_005AAC60`, `func_003CA768`, `func_005C79B4`.
 
 > **Profile de 29/11, com o M1 ligado** (STG02, 100 s, 52 mil amostras do `runTaskMain`, sem PGO). A busca do M1 caiu
 > de 5,5% para 0,25%: os ~10% eram de antes. O resto é plano: `func_005C79B4` 4,7% (VMX em linha reta, sem laço),
@@ -1046,7 +1046,7 @@ Edition (Japan).iso`), descriptografado com o RPCS3 fixado.
 > `PORT_FN_NATIVE_LOOKUP` e `PORT_FN_FRAME_LIMITER` e o `PORT_GUEST_MEMMOVE`. O CMake passa esses valores por
 > macro para `port_ppu_native.h`, `port_frame_limiter.h`, `ppu_native.cpp`, `frame_limiter.cpp` e
 > `loader_bridge.cpp`. Sem o valor, eles não compilam (`#error`). O `pgo_train.py` aceita as duas edições; os pacotes
-> continuam montados para a edição normal até a E3/E4. Falta, na E5, o `PORT_PPU_NATIVE=check` na Premium.
+> continuam montados para a edição normal até a E3/E4. O `PORT_PPU_NATIVE=check` na Premium foi feito em 29/11 (STG02, 0 diferenças).
 
 ### E2: chunks achados pelo `generate.py` (meio dia)
 
