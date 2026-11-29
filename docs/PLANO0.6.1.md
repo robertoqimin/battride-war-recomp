@@ -341,7 +341,12 @@ com um contador de geração.
 > **`func_0042D188` feita em 29/11, ligada por padrão** (`PORT_PPU_PAIR_TEST=0` desliga). 89,3% dos pares saem antes de
 > salvar registradores; `check`: 32 milhões, 0 diferenças; 400 mil pares sorteados contra a original. Cinco pares sem
 > PGO: pior 5 s 43,8 → 45,2 fps (todas as partidas acima de todas sem); ajustado pelos desenhos, de 0,3 a 0,5 ms por
-> quadro. Premium: `check` com 35 milhões, 0 diferenças. Falta medir com PGO. Próximas do perfil: `func_005AAC60`, `func_003CA768`, `func_005C79B4`.
+> quadro. Premium: `check` com 35 milhões, 0 diferenças. Falta medir com PGO. 
+> **Laço da paleta de ossos da `func_005AAC60` feito em 29/11, ligado por padrão** (`PORT_PPU_PALETTE=0` desliga; só
+> vale depois de gerar o código de novo). `check`: 6,2 milhões de ossos na normal e 6,5 na Premium, 0 diferenças. Cinco
+> pares sem PGO: pior 5 s 45,4 → 46,1 fps (melhor em quatro, igual em um), média dentro do ruído; a função caiu de 3,9%
+> para 1,8% da thread. A `func_003CA768` é espera de cache em dois pontos, com pouco a ganhar. Próxima do perfil:
+> `func_005C79B4` (5,7%, VMX em linha reta).
 
 > **Profile de 29/11, com o M1 ligado** (STG02, 100 s, 52 mil amostras do `runTaskMain`, sem PGO). A busca do M1 caiu
 > de 5,5% para 0,25%: os ~10% eram de antes. O resto é plano: `func_005C79B4` 4,7% (VMX em linha reta, sem laço),
