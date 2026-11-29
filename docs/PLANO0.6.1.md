@@ -338,6 +338,16 @@ com um contador de geração.
 
 ### M2: substituições nativas escolhidas pelo profile (5–15%, aos poucos) [precisa do EBOOT]
 
+> **Profile de 29/11, com o M1 ligado** (STG02, 100 s, 52 mil amostras do `runTaskMain`, sem PGO). A busca do M1 caiu
+> de 5,5% para 0,25%: os ~10% eram de antes. O resto é plano: `func_005C79B4` 4,7% (VMX em linha reta, sem laço),
+> `func_005AAC60` 3,9% com os acessos que faz, `func_0042D188` 3,1%, `func_003CA768` 2,4%, `func_005C8CE0` 2,3%,
+> `func_003C7A98` 2,1%; `vm_read32_inl` 8,8%, `__wrap_vm_write64/32` 4,2%/3,7%. `func_005B2930` não está entre as
+> primeiras e deixa de ser o primeiro candidato.
+> **Primeiro candidato: `func_0042D188`**, o teste de um par de colisores, chamado em laços: salva 19 registradores na
+> pilha do guest antes de testar máscaras que descartam o par. Cerca de 73% das suas amostras caem no primeiro terço
+> do código (prólogo e testes). Uma versão nativa testa antes e só chama a traduzida quando o par passa. Falta contar
+> quantos pares são descartados.
+
 - Um script que lista o top 20 do `runTaskMain` por tempo próprio e inclusivo.
 - Candidatos: `func_005B2930`, `func_005C79B4`, `func_005AAC60` e `func_003C7A98`.
 - **A técnica principal no `func_005B2930`:** ele escreve palavras em sequência no command buffer da GCM. A versão
