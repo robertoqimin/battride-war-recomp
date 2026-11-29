@@ -54,6 +54,7 @@ The repository is laid out as:
 - `audio_bridge.c`, `fs_bridge.cpp`: local extensions to SDK audio and VFS.
 - `scripts/build/generate.py`: translates your EBOOT and inserts the one integration call `stubs.cpp` needs, located by its guest return address.
 - `packaging/`: the AppImage launcher and importer.
+- `scripts/perf/test_suite.py`: every test with one command and a report. `--parts offline` runs `tests/`; `fight` plays a fight per checkout in checking mode (`PORT_PPU_NATIVE=check`); `stages` plays Free Mission entries in checking mode with a copy of a save that has them open (`--save`); `ab` plays builds against each other (`--variant name=<executable>,ENV=VALUE`), interleaved, and gives each a verdict on the worst 5 s (better: no overlap). The same command continues an interrupted run. The window opens and closes by itself.
 - `scripts/perf/bench_combat.py`: the combat benchmark (scripted route into STG02, average, p95, worst 5 s, per-thread CPU); `scripts/perf/pgo_train.py` trains the optimization profiles on the same route. Pass each `ENV=VALUE` as its own argument. Tutorial prompts pause the fight while the scene keeps moving; make a reference once with `--make-tutorial-ref <frame.ppm>` (a 1280x720 window frame showing the prompt, e.g. from `PORT_WINDOW_DUMP`) and the benchmark closes them with START. The reference stays in `analysis/bench/`, outside the repository.
 
 Local firmware codecs and their limitations are documented in [FIRMWARE.md](FIRMWARE.md). Diagnostic switches and measurement tools are in [PERFORMANCE.md](PERFORMANCE.md).

@@ -82,6 +82,7 @@ scripts/perf/drive_game.sh
 scripts/perf/frame_report.py
 scripts/perf/move_profiles.py
 scripts/perf/pgo_train.py
+scripts/perf/test_suite.py
 scripts/release/appimage_toolchain.py
 scripts/release/build_appimage.py
 scripts/release/build_windows_package.py
@@ -120,6 +121,7 @@ tests/test_sail.cpp
 tests/test_sail.sh
 tests/test_sail_audio.cpp
 tests/test_sail_audio.sh
+tests/test_test_suite.py
 tests/test_timebase.c
 tests/test_timebase.sh
 tests/test_vector_leaf.cpp

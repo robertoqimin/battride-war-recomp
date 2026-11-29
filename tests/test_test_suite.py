@@ -1,0 +1,138 @@
+"""What scripts/perf/test_suite.py reads and decides (no game)."""
+import argparse
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts/perf'))
+import test_suite as t  # noqa: E402
+
+LOG = '''[ppu-native] check func_004B5120: 1000000 calls, 0 mismatches
+[ppu-native] lookup: 1000000 calls, 75 at the head, 999087 cache hits
+[ppu-native] check func_004B5120: 2000000 calls, 0 mismatches
+[ppu-native] vector leaf: 500000 calls, 11 stores, 0 mismatches
+[ppu-native] palette: 20000 loops, 155025 bones, 0 mismatches
+[ppu-native] pair test: 3000000 calls, 0 mismatches, 12 passed on; rejected: null 0
+open data/stg/STG19/a data/stg/STG04/b data/stg/STG04/c
+'''
+
+
+class Reading(unittest.TestCase):
+    def test_the_last_count_of_each_kind(self):
+        c = t.check_counts(LOG)
+        self.assertEqual(c['func_004B5120'], (2000000, 0))
+        self.assertEqual(c['vector leaf'], (500000, 0))
+        self.assertEqual(c['palette'], (20000, 0))
+        self.assertEqual(c['pair test'], (3000000, 0))
+
+    def test_verdicts_of_a_checked_run(self):
+        self.assertEqual(t.check_result(LOG)['verdict'], 'ok')
+        self.assertEqual(t.check_result(LOG + '[ppu-native] MISMATCH palette: registers\n')['verdict'], 'DIFFERS')
+        self.assertEqual(t.check_result(LOG.replace('11 stores, 0', '11 stores, 3'))['verdict'], 'DIFFERS')
+        self.assertEqual(t.check_result('nothing')['verdict'], 'nothing checked')
+        self.assertEqual(t.check_result(LOG, 'crashed')['verdict'], 'CRASHED')
+        self.assertEqual(t.check_result(LOG, 'window closed')['verdict'], 'redo (window closed)')
+        # a difference is reported however the run ended
+        self.assertEqual(t.check_result(LOG + 'MISMATCH', 'window closed')['verdict'], 'DIFFERS')
+
+    def test_how_a_run_ended(self):
+        self.assertEqual(t.how_it_ended(LOG, True), 'ok')
+        self.assertEqual(t.how_it_ended(LOG + '[RSX vulkan] window closed, exiting\n', False), 'window closed')
+        self.assertEqual(t.how_it_ended(LOG, False), 'crashed')
+
+    def test_the_stage_is_the_one_with_most_files(self):
+        self.assertEqual(t.stages_of(LOG), ['STG04', 'STG19'])
+        self.assertEqual(t.stages_of(''), [])
+
+
+    def test_offline_verdicts(self):
+        self.assertEqual(t.offline_verdict(0, 'palette: 200895 bones, 47257 skipped, all as lifted\n'), 'ok')
+        self.assertEqual(t.offline_verdict(0, 'pair test: skipped (no generated sources)\n'), 'skipped')
+        self.assertEqual(t.offline_verdict(1, 'pair test: skipped (x)'), 'FAILED')
+        self.assertEqual(t.offline_verdict(0, ''), 'ok')
+
+
+class Deciding(unittest.TestCase):
+    def test_compare(self):
+        # measured on 2026-11-29
+        self.assertEqual(t.compare([46.0, 46.6, 45.8, 46.0, 45.8], [50.2, 50.4, 50.8, 50.6, 50.2])[0], 'better')
+        self.assertEqual(t.compare([45.4, 45.8, 45.4, 45.0, 45.2], [46.4, 45.8, 46.0, 46.2, 46.2])[0], 'mostly better')
+        self.assertEqual(t.compare([48.0, 49.1, 52.0], [52.2, 51.1, 47.7])[0], 'tie')
+        self.assertEqual(t.compare([50, 51, 52], [40, 41, 42])[0], 'worse')
+        self.assertEqual(t.compare([46, 46, 46, 46, 46], [45, 45, 45, 45, 47])[0], 'mostly worse')
+        self.assertEqual(t.compare([50, 51], [60, 61])[0], 'too few runs')
+
+    def test_options(self):
+        self.assertEqual(t.parse_missions('1-3,7'), [1, 2, 3, 7])
+        name, binary, env = t.parse_variant('vec=/bin/true,PORT_A=1,PORT_B=0')
+        self.assertEqual((name, env), ('vec', ['PORT_A=1', 'PORT_B=0']))
+        for bad in ('vec', '=x', 'vec=/bin/true,PORT_A'):
+            with self.assertRaises(argparse.ArgumentTypeError):
+                t.parse_variant(bad)
+
+    def test_ab_interleaves_and_pairs(self):
+        calls = []
+        worst = {'base': 42.0, 'new': 45.0}
+
+        def fake(tree, binary, out, seconds, env, tutorial):
+            name = out.name[:-1]
+            calls.append(out.name)
+            if out.name == 'new3':
+                return None                     # a run that failed leaves its pair out
+            return {'worst5_fps': worst[name], 'avg_fps': 50.0, 'p99_ms': 25.0, 'busy_ms': 18.0, 'frames': 3000, 'draws': {'mean': 650}}
+        with mock.patch.object(t, 'bench', fake):
+            rows = t.run_ab([('base', Path('/a'), []), ('new', Path('/b'), [])], Path('/out'), 5, 60, Path('/x'), lambda s: None)
+        self.assertEqual(calls[:4], ['base1', 'new1', 'new2', 'base2'])
+        self.assertEqual(sorted(calls), sorted('%s%d' % (n, i) for n in worst for i in range(1, 6)))
+        self.assertEqual(rows[1]['verdict'], 'better')
+        self.assertEqual(rows[1]['gain'], 3.0)
+        self.assertEqual(rows[1]['runs'], 4)
+
+    def test_no_variant_keeps_its_place(self):
+        for n in (2, 3, 4):
+            v = list('abcd'[:n])
+            orders = [t.round_order(v, i) for i in range(1, 2 * n + 1)]
+            for o in orders:
+                self.assertEqual(sorted(o), v)
+            for name in v:
+                self.assertGreater(len({o.index(name) for o in orders}), 1)
+            firsts = [o[0] for o in orders]
+            self.assertTrue(all(firsts.count(x) == 2 for x in v))
+
+    def test_report(self):
+        good = {'offline': {'a.sh': {'verdict': 'ok', 'seconds': 1, 'last': ''}},
+                'stages': {'x mission 1': dict(t.check_result(LOG), stage='STG04')}}
+        self.assertIn('**Everything passed.**', t.report(good))
+        self.assertIn('| x mission 1 | STG04 | ok |', t.report(good))
+        bad = json.loads(json.dumps(good))
+        bad['offline']['a.sh']['verdict'] = 'FAILED'
+        bad['stopped'] = 'ninja is running'
+        text = t.report(bad)
+        self.assertNotIn('Everything passed', text)
+        self.assertIn('stopped early: ninja is running', text)
+        self.assertIn('a.sh failed', text)
+
+    def test_a_kept_stage_is_not_played_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            d = out / 'tree/m1'
+            d.mkdir(parents=True)
+            (d / 'result.json').write_text(json.dumps({'verdict': 'ok', 'stage': 'STG04', 'counts': {}}))
+            with mock.patch.object(t, 'ready', side_effect=AssertionError('started a game')):
+                r = t.run_stages([Path('/x/tree')], out, Path('/s'), [1], 1, lambda s: None)
+            self.assertEqual(r['tree mission 1']['stage'], 'STG04')
+
+    def test_refuses_beside_another_game_or_build(self):
+        with mock.patch.object(t, 'busy_with', return_value='ninja (pid 1)'), mock.patch.object(t.time, 'sleep'):
+            with self.assertRaises(t.Stop):
+                t.ready()
+        with mock.patch.object(t, 'busy_with', return_value=None), mock.patch.object(t, 'free_mb', return_value=100):
+            with self.assertRaises(t.Stop):
+                t.ready()
+
+
+if __name__ == '__main__':
+    unittest.main()
