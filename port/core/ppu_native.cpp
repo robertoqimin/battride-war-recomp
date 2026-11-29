@@ -10,6 +10,7 @@
  *
  * PORT_PPU_NATIVE=0 runs the lifted functions; PORT_PPU_NATIVE=check runs
  * both on each call, keeps the lifted result and reports any difference.
+ * PORT_PPU_PAIR_TEST=0 runs the lifted pair test only (see pair_rejected).
  * PORT_PPU_LOOKUP_CACHE=0 walks the list on every lookup (see below); in
  * check mode the lookup's counters are reported too. */
 #include "port_ppu_memory.h"
@@ -26,6 +27,9 @@
 #define PORT_STR(x) PORT_STR_(x)
 
 void port_lifted_native_lookup(ppu_context* ctx);
+#ifdef PORT_FN_PAIR_TEST
+void port_lifted_pair_test(ppu_context* ctx);
+#endif
 
 namespace {
 
@@ -214,6 +218,175 @@ void check(const char* name, void (*lifted)(ppu_context*), void (*native)(ppu_co
     *ctx = want;
 }
 
+#ifdef PORT_FN_PAIR_TEST
+#define CMPW(shift, a, b) do { const int64_t _a = (a), _b = (b); \
+    cr = (cr & ~(0xFu << (shift))) | \
+         ((((_a < _b) ? 8u : (_a > _b) ? 4u : 2u) | ((xer >> 31) & 1u)) << (shift)); } while (0)
+#define CR_EQ(shift) ((cr >> ((shift) + 1)) & 1u)
+
+/* srawi, n in 1..31: XER[CA] as the lifted helper sets it. */
+inline uint64_t sraw(uint32_t* xer, int32_t v, int n)
+{
+    const uint32_t ca = v < 0 && ((uint32_t)v & ((1u << n) - 1u)) ? 1u : 0u;
+    *xer = (*xer & ~(1u << 29)) | (ca << 29);
+    return (uint64_t)(int64_t)(v >> n);
+}
+
+struct pair_stats { unsigned long calls, at[8], passed; };
+pair_stats g_pair;                     /* check mode only */
+
+/* The collision pair test's early tests (func_0042D188 in BLJS10220: r3 and
+ * r4 are the two colliders): null, category flags, the two 128-bit masks,
+ * same owner, the ignore bit and an empty shape list. The lifted function
+ * saves nineteen registers to the guest stack before the first of them. This
+ * only reads guest memory. A rejected pair: true, with the volatile registers,
+ * cr and xer the lifted function leaves in `c` (r3 = 0; the saved registers
+ * are unchanged, and the dead frame below the stack pointer is not written).
+ * Otherwise false and `c` is untouched. */
+bool pair_rejected(ppu_context* c, int* where)
+{
+    uint64_t r0 = c->lr, r3 = c->gpr[3], r4 = c->gpr[4], r5 = c->gpr[5], r6 = c->gpr[6];
+    uint64_t r7 = c->gpr[7], r8 = c->gpr[8], r9 = c->gpr[9], r10 = c->gpr[10];
+    uint64_t r11 = c->gpr[11], r12 = c->gpr[12];
+    const uint64_t a = r3, b = r4;
+    uint32_t xer = c->xer;
+    uint32_t cr = c->cr;
+    int at = 0;
+
+    CMPW(0, (int32_t)r4, 0);
+    if (CR_EQ(0)) goto reject;
+    at = 1;
+    r4 = vm_read32(a + 0x78);
+    r3 = r4 & 1;
+    CMPW(28, (int32_t)r3, 0);
+    if (!CR_EQ(28)) {
+        r6 = vm_read32(b + 0x7C);
+        r5 = r6 & 1;
+        CMPW(24, (int32_t)r5, 0);
+        if (!CR_EQ(24)) {
+            r8 = vm_read32(a + 0x70);
+            r7 = r8 & 0x40000;
+            CMPW(4, (int32_t)r7, 0);
+            if (CR_EQ(4)) goto reject;
+            r10 = vm_read32(b + 0x70);
+            r9 = r10 & 0x40000;
+            CMPW(0, (int32_t)r9, 0);
+            if (CR_EQ(0)) goto reject;
+        }
+    }
+    at = 2;
+    {   /* The mask test it calls: group a against group b, two masks. */
+        const uint64_t ma = (uint32_t)(a + 0x11C), mb = (uint32_t)(b + 0x11C);
+        const uint64_t na = (uint32_t)(a + 0x12C), nb = (uint32_t)(b + 0x12C);
+        r12 = a + 0x12C;
+        r4 = mb; r5 = na; r6 = nb;
+        r0 = vm_read32(ma); r11 = r5; r9 = vm_read32(mb); r10 = r0 & r9;
+        CMPW(28, (int32_t)r10, 0);
+        if (!CR_EQ(28)) goto second;
+        r8 = vm_read32(ma + 4); r7 = vm_read32(mb + 4); r5 = r8 & r7;
+        CMPW(24, (int32_t)r5, 0);
+        if (!CR_EQ(24)) goto second;
+        r9 = vm_read32(ma + 8); r5 = 0; r10 = vm_read32(mb + 8); r12 = r9 & r10;
+        CMPW(4, (int32_t)r12, 0);
+        if (!CR_EQ(4)) goto second;
+        r0 = vm_read32(ma + 0xC); r7 = vm_read32(mb + 0xC); r3 = r0 & r7;
+        CMPW(0, (int32_t)r3, 0);
+        if (CR_EQ(0)) goto masked;
+    second:
+        r12 = vm_read32(na); r5 = 1; r8 = vm_read32(nb); r4 = r12 & r8;
+        CMPW(28, (int32_t)r4, 0);
+        if (!CR_EQ(28)) goto masked;
+        r3 = vm_read32(na + 4); r9 = vm_read32(nb + 4); r10 = r3 & r9;
+        CMPW(24, (int32_t)r10, 0);
+        if (!CR_EQ(24)) goto masked;
+        r0 = vm_read32(na + 8); r4 = vm_read32(nb + 8); r7 = r0 & r4;
+        CMPW(4, (int32_t)r7, 0);
+        if (!CR_EQ(4)) goto masked;
+        r12 = vm_read32(na + 0xC); r10 = vm_read32(nb + 0xC); r8 = r12 & r10;
+        r5 = sraw(&xer, (int32_t)r8, 31);
+        r6 = r5 ^ r8; r11 = r5 - r6;
+        r5 = (r11 >> 31) & 1;
+    masked:
+        r3 = (int64_t)(int32_t)r5;
+    }
+    CMPW(28, (int32_t)r3, 0);
+    if (CR_EQ(28)) goto reject;
+    at = 3;
+    r3 = vm_read32(a + 0x70) & 0x20000;
+    CMPW(24, (int32_t)r3, 0);
+    if (!CR_EQ(24)) {
+        const uint32_t owner = vm_read32(a + 0x98);
+        r9 = vm_read32(b + 0x98);
+        CMPW(4, (int32_t)r9, (int32_t)owner);
+        if (CR_EQ(4)) {
+            CMPW(0, (int32_t)r9, 0);
+            if (!((cr >> 3) & 1)) goto reject;
+        }
+    }
+    at = 4;
+    {   /* Bit b+0x68 of the bit array at a+0x9C. */
+        const uint64_t index = vm_read32(b + 0x68);
+        uint64_t word = sraw(&xer, (int32_t)index, 5);
+        { const uint64_t ca = (xer >> 29) & 1, sum = word + ca;
+          xer = (xer & ~(1u << 29)) | ((sum < word) ? (1u << 29) : 0); word = sum; }
+        const uint64_t bit = index - (uint32_t)((uint32_t)word << 5);
+        const uint64_t mask = (uint64_t)((bit & 0x20) ? 0u : (1u << (bit & 0x1F)));
+        const uint64_t at_ = (uint32_t)a + (int64_t)(int32_t)((uint64_t)(uint32_t)((uint32_t)word << 2) + 0x90);
+        CMPW(28, (int32_t)(mask & vm_read32(at_ + 0xC)), 0);
+        if (!CR_EQ(28)) goto reject;
+    }
+    at = 5;
+    CMPW(24, (int32_t)vm_read32(a + 0x64), 0);
+    if (CR_EQ(24)) goto reject;
+    return false;
+reject:
+    c->gpr[0] = r0; c->gpr[3] = 0; c->gpr[4] = r4; c->gpr[5] = r5; c->gpr[6] = r6;
+    c->gpr[7] = r7; c->gpr[8] = r8; c->gpr[9] = r9; c->gpr[10] = r10;
+    c->gpr[11] = r11; c->gpr[12] = r12;
+    c->cr = cr; c->xer = xer;
+    *where = at;
+    return true;
+}
+#undef CR_EQ
+#undef CMPW
+
+bool pair_test_on()
+{
+    static int on = -1;                 /* benign race: same value either way */
+    if (on < 0) {
+        const char* v = std::getenv("PORT_PPU_PAIR_TEST");
+        on = !v || std::atoi(v) != 0;
+    }
+    return on != 0;
+}
+
+/* PORT_PPU_NATIVE=check: the decision on a copy first (it only reads), then
+ * the lifted function; a rejected pair must leave the same registers. */
+void check_pair(ppu_context* ctx)
+{
+    static unsigned long bad;
+    ppu_context got = *ctx;
+    int where = 0;
+    const bool rejected = pair_rejected(&got, &where);
+    port_lifted_pair_test(ctx);
+    if (rejected) {
+        g_pair.at[where]++;
+        if (std::memcmp(ctx, &got, sizeof got) && bad++ < 16) {
+            std::fprintf(stderr, "[ppu-native] MISMATCH pair test at %d: cr %08x/%08x", where, ctx->cr, got.cr);
+            for (int i = 0; i < 32; i++)
+                if (ctx->gpr[i] != got.gpr[i])
+                    std::fprintf(stderr, " r%d %llx/%llx", i, (unsigned long long)ctx->gpr[i],
+                                 (unsigned long long)got.gpr[i]);
+            std::fprintf(stderr, "\n");
+        }
+    } else g_pair.passed++;
+    if (++g_pair.calls % 1000000ul == 0)
+        std::fprintf(stderr, "[ppu-native] pair test: %lu calls, %lu mismatches, %lu passed on; rejected: null %lu, "
+                     "flags %lu, masks %lu, owner %lu, ignore bit %lu, no shapes %lu\n", g_pair.calls, bad,
+                     g_pair.passed, g_pair.at[0], g_pair.at[1], g_pair.at[2], g_pair.at[3], g_pair.at[4], g_pair.at[5]);
+}
+#endif
+
 }  // namespace
 
 void PORT_FN_NATIVE_LOOKUP(ppu_context* ctx)
@@ -224,3 +397,16 @@ void PORT_FN_NATIVE_LOOKUP(ppu_context* ctx)
     default: check(PORT_STR(PORT_FN_NATIVE_LOOKUP), port_lifted_native_lookup, native_lookup, ctx); break;
     }
 }
+
+#ifdef PORT_FN_PAIR_TEST
+void PORT_FN_PAIR_TEST(ppu_context* ctx)
+{
+    int where;
+    switch (native_mode()) {
+    case 1:  if (pair_test_on() && pair_rejected(ctx, &where)) return;
+             port_lifted_pair_test(ctx); break;
+    case 0:  port_lifted_pair_test(ctx); break;
+    default: check_pair(ctx); break;
+    }
+}
+#endif

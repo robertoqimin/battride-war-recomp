@@ -17,6 +17,7 @@
       "toc_render_device": "0x63F4",
       "chunk_anchors": {
         "native_lookup": "func_004B5120",
+        "pair_test": "func_0042D188",
         "frame_limiter": "func_003ABE20",
         "hot_o3": "func_004B5120",
         "flags_unit": "func_004A96E0",
@@ -49,6 +50,7 @@
       "toc_render_device": "0x647C",
       "chunk_anchors": {
         "native_lookup": "func_004B69A0",
+        "pair_test": "func_0042EA08",
         "frame_limiter": "func_003AD6A0",
         "hot_o3": "func_004B69A0",
         "flags_unit": "func_004AAF60",

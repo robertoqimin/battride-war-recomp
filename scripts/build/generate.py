@@ -47,7 +47,7 @@ def hook_graphics_buffers(ppu, ret):
 # the edition's names and addresses for the native code (port_ppu_native.h,
 # port_frame_limiter.h, the memmove of loader_bridge.cpp).
 # src/recomp/port_chunks.cmake.
-CHUNK_VARS = {'native_lookup': 'PORT_CHUNK_NATIVE_LOOKUP', 'frame_limiter': 'PORT_CHUNK_FRAME_LIMITER',
+CHUNK_VARS = {'native_lookup': 'PORT_CHUNK_NATIVE_LOOKUP', 'pair_test': 'PORT_CHUNK_PAIR_TEST', 'frame_limiter': 'PORT_CHUNK_FRAME_LIMITER',
               'hot_o3': 'PORT_CHUNK_HOT_O3', 'flags_unit': 'PORT_CHUNK_FLAGS_UNIT',
               'fast_memory': 'PORT_CHUNKS_FAST_MEMORY', 'draw': 'PORT_CHUNKS_DRAW',
               'engine_commands': 'PORT_CHUNK_ENGINE_COMMANDS', 'draw_flush': 'PORT_CHUNK_DRAW_FLUSH',
@@ -88,6 +88,8 @@ def chunk_map(ppu, anchors, edition=None):
     if edition:
         out.append('set(PORT_TITLE_ID "%s")' % edition['title_id'])
         out.append('set(PORT_FN_NATIVE_LOOKUP "%s")' % anchors['native_lookup'])
+        if 'pair_test' in anchors:
+            out.append('set(PORT_FN_PAIR_TEST "%s")' % anchors['pair_test'])
         out.append('set(PORT_FN_FRAME_LIMITER "%s")' % anchors['frame_limiter'])
         out.append('set(PORT_GUEST_MEMMOVE "0x%08X")' % int(edition['memmove'], 16))
         # TOC offsets the native renderer pass reads (docs/RENDERER.md): the

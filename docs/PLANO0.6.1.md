@@ -338,6 +338,11 @@ com um contador de geração.
 
 ### M2: substituições nativas escolhidas pelo profile (5–15%, aos poucos) [precisa do EBOOT]
 
+> **`func_0042D188` feita em 29/11, ligada por padrão** (`PORT_PPU_PAIR_TEST=0` desliga). 89,3% dos pares saem antes de
+> salvar registradores; `check`: 32 milhões, 0 diferenças; 400 mil pares sorteados contra a original. Cinco pares sem
+> PGO: pior 5 s 43,8 → 45,2 fps (todas as partidas acima de todas sem); ajustado pelos desenhos, de 0,3 a 0,5 ms por
+> quadro. Falta medir com PGO e rodar na Premium. Próximas do perfil: `func_005AAC60`, `func_003CA768`, `func_005C79B4`.
+
 > **Profile de 29/11, com o M1 ligado** (STG02, 100 s, 52 mil amostras do `runTaskMain`, sem PGO). A busca do M1 caiu
 > de 5,5% para 0,25%: os ~10% eram de antes. O resto é plano: `func_005C79B4` 4,7% (VMX em linha reta, sem laço),
 > `func_005AAC60` 3,9% com os acessos que faz, `func_0042D188` 3,1%, `func_003CA768` 2,4%, `func_005C8CE0` 2,3%,
