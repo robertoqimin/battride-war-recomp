@@ -427,6 +427,12 @@ confiável, fica o caminho atual.
 
 ### M6: tabela plana para chamadas indiretas (0–3%) [medir antes]
 
+> **Escrito em 29/11, falta medir.** No profile, `ps3_indirect_call` e a sua implementação eram ~2,2% do `runTaskMain`:
+> umas quinze sondas de diagnóstico por chamada e duas faltas de cache na tabela de dispersão (3 MB). Sem diagnóstico
+> pedido, a chamada vai por um atalho com um cache de destinos por thread (`include/port_icall_cache.h`, 16 KB, com
+> geração do registro); destino nulo, desconhecido, explícito ou recursão funda seguem pelo caminho de antes.
+> `PORT_ICALL_FAST=0` desliga. `tests/test_icall_cache.sh`: 8 milhões de buscas em quatro threads iguais ao registro.
+
 Se o `ps3_indirect_call` passar de 1% do `runTaskMain`, troque a busca por uma tabela indexada por
 `(alvo − início_do_texto) >> 2`, que devolve o ponteiro da função lifted ou `NULL`.
 

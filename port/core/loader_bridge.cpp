@@ -36,6 +36,7 @@
 #define PPU_NO_INLINE_LOADS   /* this file defines the out-of-line accessors */
 #include "ppu_recomp.h"
 #include "port_ppu_store_gate.h"
+#include "port_icall_cache.h"
 #include "ps3emu/ps3_ftrace.h"   /* PS3_FTRACE timeline */
 #include "ps3emu/milestone.h"   /* ps3_ms / ps3_msf -- boot milestone log */     /* ppu_context, func decls, ppu_recomp_register */
 #include "../memory/vm.h"   /* vm_commit -- sys_mmapper_search_and_map maps for real */
@@ -2072,6 +2073,7 @@ typedef void (*ppu_fn)(ppu_context*);
 static uint32_t g_addr[PPU_HASH_SIZE];
 static ppu_fn   g_fn[PPU_HASH_SIZE];
 static uint32_t g_fn_count = 0;
+static uint32_t g_fn_generation = 1;           /* changes of the registry (port_icall_cache.h) */
 
 extern "C" void ppu_register_function(uint64_t addr, ppu_fn fn)
 {
@@ -2080,8 +2082,8 @@ extern "C" void ppu_register_function(uint64_t addr, ppu_fn fn)
     /* Bounded probe: never loop past the whole table. A full table (function
      * count >= PPU_HASH_SIZE) would otherwise spin forever here at startup. */
     for (uint32_t probes = 0; probes < PPU_HASH_SIZE; probes++) {
-        if (g_fn[i] == nullptr) { g_addr[i] = a; g_fn[i] = fn; g_fn_count++; return; }
-        if (g_addr[i] == a) { g_fn[i] = fn; return; }   /* overwrite */
+        if (g_fn[i] == nullptr) { g_addr[i] = a; g_fn[i] = fn; g_fn_count++; __atomic_fetch_add(&g_fn_generation, 1, __ATOMIC_RELEASE); return; }
+        if (g_addr[i] == a) { g_fn[i] = fn; __atomic_fetch_add(&g_fn_generation, 1, __ATOMIC_RELEASE); return; }   /* overwrite */
         i = (i + 1) & PPU_HASH_MASK;
     }
     static int warned = 0;
@@ -2501,7 +2503,67 @@ extern "C" void ps3_indirect_call_to(ppu_context* ctx, uint32_t target)
     ps3_indirect_call(ctx);
 }
 
+/* The common case of ps3_indirect_call_impl, without its probes: when no
+ * diagnostic of the impl is asked for, a call to a registered function is the
+ * lookup, the depth guard, the vcall stack and the trampoline drain. Anything
+ * else (an explicit or null target, one that is not registered, too deep) goes
+ * through the impl, which is unchanged. PORT_ICALL_FAST=0 always takes it. */
+static PPU_THREAD_LOCAL port_icall_cache<ppu_fn> g_icall_cache;
+#if defined(__GNUC__)
+__attribute__((noinline, cold))
+#endif
+static int icall_plain(void)
+{
+    static const char* const probes[] = {
+        "PPU_CSCHECK", "PS3_ICALL_GATE", "BCTRL_RING", "PS3_BREADCRUMB", "PPU_TOCWATCH", "PS3_CALLTRACE",
+        "PS3_CALLTRACE_LR", "PS3_CALLTRACE_R5", "PS3_CALLTRACE_FROM", "PS3_CALLTRACE_TO", "FLOW_FORCE_RTCFG",
+        "SPURS_TRACE", "PS3_PRX_CALLTRACE", "PPU_TOCFIX", "PPU_RETWATCH" };
+    const char* e = getenv("PORT_ICALL_FAST");
+    if (e && *e == '0') return 0;
+    for (const char* p : probes) if (getenv(p)) return 0;
+    return 1;
+}
+static inline int icall_fast(ppu_context* ctx)
+{
+    static int plain = -1;                      /* benign race: same value either way */
+    if (plain < 0) plain = icall_plain();
+    if (!plain || g_icall_target_set) return 0;
+    const uint32_t addr = (uint32_t)ctx->ctr;
+    const uint32_t now = __atomic_load_n(&g_fn_generation, __ATOMIC_ACQUIRE);
+    ppu_fn fn = g_icall_cache.find(addr, now);
+    if (!fn) {
+        if (!addr || !(fn = ppu_lookup(addr))) return 0;
+        g_icall_cache.put(addr, fn, now);
+    }
+    int& s_depth = g_dispatch_depth;
+    if (s_depth > 4000) return 0;
+    g_active_ctx = ctx;
+    s_depth++;
+    if (g_vcall_sp < 128) g_vcall_stk[g_vcall_sp] = addr;
+    g_vcall_sp++;
+    fn(ctx);
+    while (g_trampoline_fn) {
+        void (*tf)(void*) = g_trampoline_fn;
+        g_trampoline_fn = 0;
+        tf(ctx);
+    }
+    if (g_vcall_sp > 0) g_vcall_sp--;
+    s_depth--;
+    return 1;
+}
+
+static void icall_slow(ppu_context* ctx);
 extern "C" void ps3_indirect_call(ppu_context* ctx)
+{
+    if (__builtin_expect(icall_fast(ctx), 1)) return;
+    icall_slow(ctx);
+}
+
+/* Its own function, so the common case does not pay for its frame. */
+#if defined(__GNUC__)
+__attribute__((noinline, cold))
+#endif
+static void icall_slow(ppu_context* ctx)
 {
     static int on = -1;
     if (on < 0) on = getenv("PPU_CSCHECK") ? 1 : 0;
