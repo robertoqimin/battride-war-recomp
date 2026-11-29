@@ -277,6 +277,14 @@ One known difference: a signalling NaN loaded and stored through a scalar regist
 
 Five interleaved pairs, no PGO, the same executable: worst 5 s 46.0 fps off (45.8-46.6) and 50.4 on (50.2-50.8), p95 23.0 against 21.6 ms, p99 25.3 against 23.7 ms, average 55.2 against 57.1 fps (the game's cap is 60); fitted over 30-frame blocks at 650 draws, 17.40 against 16.12 ms (-1.28 ms, 7.4%), no overlap between the runs.
 
+## Vector functions that call others (2026-11-29)
+
+`vector_leaf.py` now takes functions that call others (and lwarx/stwcx.): before a call the registers changed since the last one go back to `ctx`, and all are read again after it. `recompile.json` names 23 more per edition (43 in all), from a fight's profile: those with much vector or floating-point work per call, when the test below runs at least 75% of the lifted lines. `func_005DBB08`, `func_005C317C`, `func_0042ECD8` and `func_005E1D4C` (2.9% of the thread) are left out for that reason, and a few functions with dozens of calls were not tried. VSCR[NJ] is read once, at entry: nothing in the title writes it.
+
+What a callee does cannot be undone, so these have no `check` in the game; `PORT_PPU_NATIVE=check` runs their rewritten form. `bash tests/test_vector_leaf.sh` replaces what they call by a stand-in that records a hash of the whole context and the stack at each call and changes registers and memory the same way on both sides, and draws values from the constants each function compares with: 43 functions, about 48,000 runs in each edition, all the same. Breaking the write-back or the reload in four ways fails it. Both editions played 120 s of STG02 with them in `check` mode (leaf functions: 40 and 39 million calls, 0 mismatches), and sources generated from scratch are identical to those tested.
+
+Five interleaved pairs, no PGO, the 20-function executable against the 43-function one: worst 5 s 50.2 fps (49.6-50.8) against 51.4 (50.8-51.8), higher in every pair; p95 22.1 against 21.2 ms; average 56.8 against 57.4 fps; 16.39 against 16.12 ms at 650 draws a frame, with the runs overlapping.
+
 ## Where the time goes in a fight, and O3 on the busiest chunks (2026-11-15, not adopted)
 
 STG02 fighting, no PGO, on the integrated Radeon and on the GTX 1650 (details in [RELEASE_0.6.0.md](RELEASE_0.6.0.md), step 1): `runTaskMain` is at 93% of a core with either GPU (48-52 fps), the render thread at 45%, the integrated GPU 31% busy, and the fastest core holds its 4.0 GHz boost, so the CPU thread alone limits the frame rate. Below the 60 fps cap the frame limiter does not spin: clock reads are 0.1% of `runTaskMain` in a fight. Chunks 021 and 015 hold 25% of the thread's samples and were built at `-O2`. Building them at `-O3` too (+0.7 MB) measured, over three interleaved pairs on the integrated GPU: 48.8 against 50.3 fps on average (lower in two pairs of three), worst 5 s 39.8 against 39.9, p95 26.1 against 25.6 ms. Not adopted; only chunk 029 stays at `-O3`.

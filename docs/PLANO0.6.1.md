@@ -352,7 +352,13 @@ com um contador de geração.
 > `PORT_PPU_VECTOR=0` desliga; só vale depois de gerar o código de novo). 20 funções por edição, 12,2% da thread, com os
 > registradores em variáveis locais e os vetores na ordem do processador. `check`: 38 milhões de chamadas em cada
 > edição, 0 diferenças. Cinco pares sem PGO: pior 5 s 46,0 → 50,4 fps, −1,28 ms por quadro (−7,4%). Falta medir com
-> PGO e ampliar para funções que chamam outras (`func_005DCFF8`, `func_005DBB08`, `func_005C82BC`, `func_005C8CE0`).
+> PGO.
+>
+> **Também as que chamam outras, 29/11.** Mais 23 funções por edição (43 no total). Sem `check` no jogo (o que as
+> chamadas fazem não se desfaz): o sorteio compara o contexto inteiro em cada chamada, 48 mil execuções por edição, 0
+> diferenças. Cinco pares sem PGO, 20 contra 43: pior 5 s 50,2 → 51,4 fps (melhor em todos os pares), −0,27 ms por
+> quadro com sobreposição. Ficam de fora, por cobertura do sorteio abaixo de 75%: `func_005DBB08`, `func_005C317C`,
+> `func_0042ECD8` e `func_005E1D4C` (2,9% da thread).
 
 > **Profile de 29/11, com o M1 ligado** (STG02, 100 s, 52 mil amostras do `runTaskMain`, sem PGO). A busca do M1 caiu
 > de 5,5% para 0,25%: os ~10% eram de antes. O resto é plano: `func_005C79B4` 4,7% (VMX em linha reta, sem laço),
