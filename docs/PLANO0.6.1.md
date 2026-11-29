@@ -347,6 +347,12 @@ com um contador de geração.
 > pares sem PGO: pior 5 s 45,4 → 46,1 fps (melhor em quatro, igual em um), média dentro do ruído; a função caiu de 3,9%
 > para 1,8% da thread. A `func_003CA768` é espera de cache em dois pontos, com pouco a ganhar. Próxima do perfil:
 > `func_005C79B4` (5,7%, VMX em linha reta).
+>
+> **Folhas vetoriais reescritas na geração, 29/11, ligadas por padrão** (`scripts/build/vector_leaf.py`;
+> `PORT_PPU_VECTOR=0` desliga; só vale depois de gerar o código de novo). 20 funções por edição, 12,2% da thread, com os
+> registradores em variáveis locais e os vetores na ordem do processador. `check`: 38 milhões de chamadas em cada
+> edição, 0 diferenças. Cinco pares sem PGO: pior 5 s 46,0 → 50,4 fps, −1,28 ms por quadro (−7,4%). Falta medir com
+> PGO e ampliar para funções que chamam outras (`func_005DCFF8`, `func_005DBB08`, `func_005C82BC`, `func_005C8CE0`).
 
 > **Profile de 29/11, com o M1 ligado** (STG02, 100 s, 52 mil amostras do `runTaskMain`, sem PGO). A busca do M1 caiu
 > de 5,5% para 0,25%: os ~10% eram de antes. O resto é plano: `func_005C79B4` 4,7% (VMX em linha reta, sem laço),
