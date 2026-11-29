@@ -1879,6 +1879,24 @@ static const char* eng_native_alpha_test(const rsx_be_render_state* rs)
     }
 }
 
+/* PORT_NATIVE_PROGRAMS: is the program named in the list (a comma-separated
+ * list of words; the name contains one of them)? */
+static int eng_native_listed(const char* only, const char* name)
+{
+    while (*only) {
+        const size_t n = strcspn(only, ",");
+        char word[64];
+        if (n && n < sizeof word) {
+            memcpy(word, only, n);
+            word[n] = 0;
+            if (strstr(name, word)) return 1;
+        }
+        only += n;
+        if (*only == ',') only++;
+    }
+    return 0;
+}
+
 /* The program's index in the table, ENG_NATIVE_PROGRAMS when it has none
  * (or PORT_NATIVE_PROGRAMS leaves it out). */
 static u32 eng_native_find(u64 fp_hash)
@@ -1889,7 +1907,7 @@ static u32 eng_native_find(u64 fp_hash)
     if (!fp_hash || (only && !strcmp(only, "none"))) return ENG_NATIVE_PROGRAMS;
     u32 i = 0;
     while (i < ENG_NATIVE_PROGRAMS && kEngNativePrograms[i].fp_hash != fp_hash) i++;
-    if (i < ENG_NATIVE_PROGRAMS && only && !strstr(only, kEngNativePrograms[i].name)) return ENG_NATIVE_PROGRAMS;
+    if (i < ENG_NATIVE_PROGRAMS && only && !eng_native_listed(only, kEngNativePrograms[i].name)) return ENG_NATIVE_PROGRAMS;
     return i;
 }
 
@@ -2018,7 +2036,7 @@ static u32 eng_native_vertex_find(u64 vp_hash)
     if (!vp_hash || (only && !strcmp(only, "none"))) return ENG_NATIVE_VERTEX_PROGRAMS;
     u32 i = 0;
     while (i < ENG_NATIVE_VERTEX_PROGRAMS && kEngNativeVertexPrograms[i].vp_hash != vp_hash) i++;
-    if (i < ENG_NATIVE_VERTEX_PROGRAMS && only && !strstr(only, kEngNativeVertexPrograms[i].name))
+    if (i < ENG_NATIVE_VERTEX_PROGRAMS && only && !eng_native_listed(only, kEngNativeVertexPrograms[i].name))
         return ENG_NATIVE_VERTEX_PROGRAMS;
     return i;
 }

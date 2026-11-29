@@ -5,9 +5,20 @@
 // they call is a stand-in that records a hash of the whole context and of the
 // stack around r1, then changes the volatile registers and some memory the
 // same way on both sides: the records must be equal too.
+//
+// Random data misses most paths, so in three inputs of four the branches are
+// forced: both sides evaluate each condition (its value is recorded) and then
+// follow the same drawn decision. Every path is compared, whether or not data
+// would lead there. Guest blocks reached in the lifted form are counted.
 #include "ppu_recomp.h"
+#include <initializer_list>
 DECLS
+static bool force_branch(bool c);
+static uint32_t force_case(uint32_t v, std::initializer_list<uint32_t> cases);
+extern uint8_t reached[];
+#define BLOCK(n) (reached[n] = 1)
 #include VECTOR_LEAF_INC
+uint8_t reached[BLOCKS + 1];
 #include <csetjmp>
 #include <csignal>
 #include <cstdio>
@@ -47,7 +58,7 @@ extern "C" void ps3_indirect_call(ppu_context* c) { stand_in(c, 1); }
 #define STAND_IN(n, id) void stub_##n(ppu_context* c) { stand_in(c, id); }
 STUBS
 
-static constexpr uint32_t kArena = 0x10000000u, kSize = 1u << 18;
+static constexpr uint32_t kArena = 0x10000000u, kSize = 1u << 17;
 static std::mt19937 rng(11);
 static sigjmp_buf timeout;
 static void on_alarm(int) { siglongjmp(timeout, 1); }
@@ -80,13 +91,32 @@ static uint64_t hash(const void* p, size_t n, uint64_t h)
     for (; n >= 8; n -= 8, b += 8) { uint64_t w; memcpy(&w, b, 8); h = (h ^ w) * 0x9E3779B97F4A7C15ull; h ^= h >> 29; }
     return h;
 }
+static uint32_t forcing, decision;         // 0: branches follow the data; else how often of 64 they are taken
+static uint32_t draw()
+{
+    decision = decision * 1664525u + 1013904223u;
+    return decision >> 16;
+}
+static bool force_branch(bool c)
+{
+    trace.push_back(c ? 3 : 2);
+    if (trace.size() > 4000) siglongjmp(timeout, 1);
+    return forcing ? draw() % 64 < forcing : c;
+}
+static uint32_t force_case(uint32_t v, std::initializer_list<uint32_t> cases)
+{
+    trace.push_back(v);
+    if (trace.size() > 4000) siglongjmp(timeout, 1);
+    if (!forcing || draw() % 16 == 0) return v;
+    return cases.begin()[draw() % cases.size()];
+}
 static void stand_in(ppu_context* c, uint32_t id)
 {
     uint64_t h = hash(c, sizeof *c, id);
     const uint32_t sp = (uint32_t)c->gpr[1];
     if (sp >= kArena + 0x800 && sp < kArena + kSize - 0x800) h = hash(vm_base + sp - 0x400, 0x800, h);
     trace.push_back(h);
-    if (trace.size() > 300) siglongjmp(timeout, 1);
+    if (trace.size() > 4000) siglongjmp(timeout, 1);
     const std::mt19937 keep = rng;
     rng.seed(call_seed + (uint32_t)trace.size());
     for (int r : { 0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 })
@@ -104,10 +134,14 @@ static bool run(void (*f)(ppu_context*), ppu_context* c)
     if (sigsetjmp(timeout, 1)) return false;
     setitimer(ITIMER_REAL, &on, nullptr);
     trace.clear();
+    decision = call_seed;
     f(c);
     setitimer(ITIMER_REAL, &off, nullptr);
     return true;
 }
+
+struct blocks { const char* name; int first, count; };
+static const blocks kBlocks[] = { BLOCK_LIST };
 
 int main()
 {
@@ -119,7 +153,16 @@ int main()
     int fails = 0;
     for (const item& it : list) {
         unsigned long same = 0, skipped = 0, wrote = 0, called = 0, bad = 0;
-        for (int n = 0; n < ROUNDS && bad < 3; n++) {
+        const auto share = [&it] {
+            for (const blocks& b : kBlocks)
+                if (!strcmp(b.name, it.name)) {
+                    int got = 0;
+                    for (int i = b.first; i < b.first + b.count; i++) got += reached[i];
+                    return 100.0 * got / b.count;
+                }
+            return 100.0;
+        };
+        for (int n = 0; n < MAX_ROUNDS && bad < 3 && (n < ROUNDS || share() < 95); n++) {
             static const uint32_t shares[] = { 0, 5, 20, 45 };
             dict = &it.dict; dict_share = shares[n % 4];
             std::vector<uint8_t> start(kSize), after;
@@ -128,14 +171,16 @@ int main()
                 ppu_context want{};
                 for (auto& r : want.gpr) r = rng() % 4 ? kArena + (rng() % (kSize - 0x1000) & ~15u) : word();
                 for (int r = 3; r < 11; r++) if (rng() % 8) want.gpr[r] = kArena + (rng() % (kSize - 0x1000) & ~(rng() % 16 ? 15u : 3u));
-                want.gpr[1] = kArena + 0x8000 + (rng() % 0x8000 & ~15u);
-                want.gpr[2] = kArena + 0x10000 + (rng() % 0x8000 & ~15u);
+                want.gpr[1] = kArena + 0x6000 + (rng() % 0x2000 & ~15u);
+                want.gpr[2] = kArena + 0x9000 + (rng() % 0x4000 & ~15u);
                 for (auto& f : want.fpr) { float x = ((int)(rng() % 20001) - 10000) / 997.0f; f = x; }
                 for (auto& v : want.vr) for (int i = 0; i < 4; i++) { const uint32_t w = __builtin_bswap32(word()); memcpy((char*)&v + i * 4, &w, 4); }
                 want.cr = rng(); want.xer = rng() & 0xE0000000u; want.lr = rng() & ~3u; want.ctr = rng() % 16;
                 want.vscr = rng() % 4 ? 0x10000u : 0;
                 ppu_context got = want;
                 call_seed = rng();
+                static const uint32_t often[] = { 0, 32, 12, 52, 3, 61, 32, 20, 0, 44, 1, 8 };
+                forcing = often[k % 12];
                 madvise(vm_base, 1ull << 32, MADV_DONTNEED);
                 memcpy(vm_base + kArena, start.data(), kSize);
                 g_trampoline_fn = nullptr;
@@ -172,6 +217,12 @@ int main()
         }
         printf("%s: %lu runs the same (%lu wrote memory, %lu calls), %lu skipped, %lu differ\n", it.name, same, wrote, called, skipped, bad);
         if (bad || same < 100) fails++;
+    }
+    for (const blocks& b : kBlocks) {
+        int got = 0;
+        for (int i = b.first; i < b.first + b.count; i++) got += reached[i];
+        printf("%s: %d of %d guest blocks reached%s\n", b.name, got, b.count, got * 100 < b.count * MIN_BLOCKS ? " LOW" : "");
+        fails += got * 100 < b.count * MIN_BLOCKS;
     }
     return fails != 0;
 }
