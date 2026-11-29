@@ -31,6 +31,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bench_combat import TutorialDetector, read_ppm  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 NAME = 'kamenriderbattridewarsport'
 SAVE_ID = 'BLJS102200000'
@@ -54,6 +57,26 @@ def how_it_ended(log, alive):
     if alive:
         return 'ok'
     return 'window closed' if 'window closed, exiting' in log[-4000:] else 'crashed'
+
+
+def fstat_draws(log):
+    return [int(d) for d in re.findall(r'\[fstat\] flips=30.*?draws=(\d+)/frame', log)]
+
+
+def frozen(draws):
+    """A prompt or a menu pauses the fight: the same draws in four lines (30
+    frames each) in a row."""
+    return len(draws) >= 4 and len(set(draws[-4:])) == 1
+
+
+def paused_share(log):
+    """How much of the fight (from its first busy line) stood still."""
+    d = fstat_draws(log)
+    start = next((i for i, x in enumerate(d) if x > 250), None)
+    if start is None or len(d) - start < 8:
+        return 0.0
+    still = sum(frozen(d[:i + 1]) for i in range(start + 3, len(d)))
+    return still / (len(d) - start - 3)
 
 
 def check_result(log, ended='ok'):
@@ -249,13 +272,13 @@ def run_fight(trees, out, seconds, tutorial, say):
     return results
 
 
-PAD = {'circle': '0x2000', 'square': '0x8000', 'triangle': '0x1000', 'down': '0x0040'}
+PAD = {'circle': '0x2000', 'square': '0x8000', 'triangle': '0x1000', 'down': '0x0040', 'start': '0x0008'}
 
 
 class Driver:
     """drive_game.sh on one boot of the game."""
     def __init__(self, tree, work, save, env):
-        self.tree, self.work = tree, work
+        self.tree, self.work, self.unpauses = tree, work, 0
         self.stick = work / 'stick'
         self.env = base_env()
         self.env.update(DRIVE_DIR=str(work / 'drive'),
@@ -293,8 +316,30 @@ class Driver:
             return ''
 
     def draws(self):
-        d = re.findall(r'\[fstat\] flips=30.*?draws=(\d+)/frame', self.log())
-        return int(d[-1]) if d else 0
+        d = fstat_draws(self.log())
+        return d[-1] if d else 0
+
+    def unpause(self, detector):
+        """Close a START prompt (or a menu) that stopped the fight. By the
+        window when there is a reference of the prompt, as the scene may go on
+        behind it, else by the draws standing still. Returns the presses."""
+        presses = 0
+        for attempt in range(8):
+            prompt = False
+            if detector and attempt == 0:
+                self.call('shot', 'look')
+                try:
+                    prompt = detector.seen(read_ppm(self.work / 'drive/shot.ppm'))
+                except (OSError, ValueError, EOFError):
+                    pass
+            if not self.alive() or not (prompt or frozen(fstat_draws(self.log()))):
+                break
+            if attempt == 2:
+                self.call('shot', 'paused')         # not a plain prompt: keep what it was
+            # START closes a prompt and the pause menu; CIRCLE a dialogue.
+            self.press('circle' if attempt in (3, 6) else 'start', 4, 30)
+            presses += 1
+        return presses
 
     def stop(self):
         for sig in (signal.SIGTERM, signal.SIGKILL):
@@ -307,7 +352,7 @@ class Driver:
                 time.sleep(0.5)
 
 
-def play_mission(g, index, seconds):
+def play_mission(g, index, seconds, detector=None):
     """From boot into Free Mission entry `index`, with a rider that changes with
     it, then fight: forward, turning now and then, attacking."""
     time.sleep(22)
@@ -327,8 +372,13 @@ def play_mission(g, index, seconds):
             break
         g.press('circle', 3)
     g.press('circle', 3); g.press('circle', 3)
+    g.unpauses += g.unpause(detector)
     end, k = time.monotonic() + seconds, 0
     while time.monotonic() < end and g.alive():
+        if k % 4 == 3:
+            started = time.monotonic()
+            g.unpauses += g.unpause(detector)
+            end += time.monotonic() - started       # the time is for fighting
         g.move(*((128, 10), (128, 10), (128, 10), (60, 30), (200, 40), (128, 128))[k % 6])
         if k % 4 == 1:
             time.sleep(1.5)
@@ -343,14 +393,16 @@ def play_mission(g, index, seconds):
     g.move(128, 128)
 
 
-def run_stages(trees, out, save, missions, seconds, say):
+def run_stages(trees, out, save, missions, seconds, tutorial, say):
     results = {}
+    detector = TutorialDetector(tutorial) if tutorial.exists() else None
     for tree in trees:
         for i in missions:
             key = '%s mission %d' % (tree.name, i)
             d = out / tree.name / ('m%d' % i)
             done = d / 'result.json'
-            if done.exists():
+            old = d / 'drive/game.log'
+            if done.exists() and not (old.exists() and paused_share(old.read_text(errors='replace')) > 0.4):
                 results[key] = json.loads(done.read_text())
                 say('stages %s: %s (kept)' % (key, results[key]['verdict']))
                 continue
@@ -359,7 +411,7 @@ def run_stages(trees, out, save, missions, seconds, say):
             g = Driver(tree, d, save, ['PORT_PPU_NATIVE=check'])
             try:
                 g.start()
-                play_mission(g, i, seconds)
+                play_mission(g, i, seconds, detector)
                 alive = g.alive()
             finally:
                 g.stop()
@@ -368,10 +420,15 @@ def run_stages(trees, out, save, missions, seconds, say):
             r['stage'] = (stages_of(log) or ['?'])[0]
             if r['verdict'] == 'ok' and r['stage'] == '?':
                 r['verdict'] = 'redo (no stage reached)'
+            r['paused'] = round(paused_share(log), 2)
+            r['start_presses'] = g.unpauses
+            if r['verdict'] == 'ok' and r['paused'] > 0.4:
+                r['verdict'] = 'redo (paused)'
             shot = d / 'drive/fight.png'
             if shot.exists():
                 shutil.copy2(shot, d / 'fight.png')
             results[key] = r
+            done.unlink(missing_ok=True)
             if not r['verdict'].startswith('redo'):
                 done.write_text(json.dumps(r, indent=1))
             say('stages %s (%s): %s' % (key, r['stage'], r['verdict']))
@@ -515,7 +572,7 @@ def main():
             elif part == 'fight':
                 results[part] = run_fight(trees, out / part, args.fight_seconds, args.tutorial_ref, say)
             elif part == 'stages':
-                results[part] = run_stages(trees, out / part, args.save.resolve(), args.missions, args.stage_seconds, say)
+                results[part] = run_stages(trees, out / part, args.save.resolve(), args.missions, args.stage_seconds, args.tutorial_ref, say)
             else:
                 results[part] = run_ab(args.variant, out / part, args.rounds, args.ab_seconds, args.tutorial_ref, say)
             write()

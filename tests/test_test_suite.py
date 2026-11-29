@@ -122,8 +122,20 @@ class Deciding(unittest.TestCase):
             d.mkdir(parents=True)
             (d / 'result.json').write_text(json.dumps({'verdict': 'ok', 'stage': 'STG04', 'counts': {}}))
             with mock.patch.object(t, 'ready', side_effect=AssertionError('started a game')):
-                r = t.run_stages([Path('/x/tree')], out, Path('/s'), [1], 1, lambda s: None)
+                r = t.run_stages([Path('/x/tree')], out, Path('/s'), [1], 1, Path('/none'), lambda s: None)
             self.assertEqual(r['tree mission 1']['stage'], 'STG04')
+
+    def test_a_paused_fight_does_not_count(self):
+        line = '[fstat] flips=30 avg=1KiB/frame peak=1KiB draws=%d/frame peak=1\n'
+        menu = line % 68 * 20
+        fight = ''.join(line % (400 + i * 7 % 50) for i in range(40))
+        self.assertEqual(t.paused_share(menu), 0.0)            # menus are not a fight
+        self.assertEqual(t.paused_share(menu + fight), 0.0)
+        self.assertGreater(t.paused_share(menu + line % 911 * 40), 0.9)
+        self.assertGreater(t.paused_share(menu + fight + line % 511 * 60), 0.4)
+        self.assertLess(t.paused_share(menu + fight + line % 511 * 8 + fight), 0.2)
+        self.assertTrue(t.frozen([1, 5, 5, 5, 5]))
+        self.assertFalse(t.frozen([5, 5, 5]))
 
     def test_refuses_beside_another_game_or_build(self):
         with mock.patch.object(t, 'busy_with', return_value='ninja (pid 1)'), mock.patch.object(t.time, 'sleep'):
