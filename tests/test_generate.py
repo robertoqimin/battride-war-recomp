@@ -114,10 +114,15 @@ class GenerateCacheTests(unittest.TestCase):
                 '        vmx_vaddfp(&ctx->vr[3], &ctx->vr[3], &ctx->vr[3], ctx->vscr);\n'
                 '        vmx_unknown(&ctx->vr[4], &ctx->vr[3]);\n'
                 '        return;\n}')
-        call = 'void func_00000200(ppu_context* ctx) {\n        func_00000100(ctx); DRAIN_TRAMPOLINE(ctx);\n}'
-        (ppu / 'ppu_recomp_000.cpp').write_text('#include "ppu_recomp.h"\n' + leaf + '\n\n' + call + '\n')
+        call = ('void func_00000300(ppu_context* ctx) {\n'
+                '        ctx->gpr[3] = ctx->gpr[4] | ctx->gpr[4];\n'
+                '        ctx->lr = 0x00000308; func_00000100(ctx); DRAIN_TRAMPOLINE(ctx);\n'
+                '        ctx->gpr[5] = ctx->gpr[3] + ctx->gpr[4];\n}')
+        other = 'void func_00000200(ppu_context* ctx) {\n        lv2_syscall(ctx);\n}'
+        (ppu / 'ppu_recomp_000.cpp').write_text('#include "ppu_recomp.h"\n' + leaf + '\n\n' + other + '\n\n' + call + '\n')
         log = []
-        self.assertEqual(g.vector_leaf.apply(ppu, ['func_00000100', 'func_00000200'], log.append), {'func_00000100'})
+        self.assertEqual(g.vector_leaf.apply(ppu, ['func_00000100', 'func_00000200', 'func_00000300'], log.append),
+                         {'func_00000100', 'func_00000300'})
         text = (ppu / 'ppu_recomp_000.cpp').read_text()
         self.assertIn('v2 = pv_lvx(vm_base, (g10));', text)
         self.assertIn('v3 = pv_madd(pv_flush(v2, nj), pv_flush(v1, nj), pv_flush(v2, nj), nj);', text)
@@ -125,7 +130,10 @@ class GenerateCacheTests(unittest.TestCase):
         self.assertIn('vmx_unknown(&s4, &s3);', text)                       # as lifted, on spilled registers
         self.assertIn('goto pv_out;', text)
         self.assertIn('static void func_00000100_lifted(ppu_context* ctx)', text)
-        self.assertIn(call, text)                                            # calls: left as lifted
+        self.assertIn(other, text)                                           # system state: left as lifted
+        # A call: what changed goes back to ctx before it, everything is read after it.
+        self.assertIn('{ ctx->gpr[3] = g3; ctx->lr = lr_; func_00000100(ctx); DRAIN_TRAMPOLINE(ctx); '
+                      'g3 = ctx->gpr[3]; g4 = ctx->gpr[4]; g5 = ctx->gpr[5]; lr_ = ctx->lr; }', text)
         self.assertTrue(any('func_00000200 left as lifted' in x for x in log))
         with self.assertRaises(RuntimeError):
             g.vector_leaf.apply(ppu, ['func_DEADBEEF'], log.append)

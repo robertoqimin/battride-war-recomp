@@ -8,11 +8,13 @@ general, floating-point, condition and vector registers in C locals, the
 vectors in host lane order (include/port_vector_leaf.h), and writes back what
 it changed on the way out. Guest memory accesses stay one for one, in order.
 
-Only functions that call nothing qualify (a tail call through the trampoline
-is fine). A vector statement this does not know is kept as lifted, on spilled
-registers; anything else unknown leaves the function as it was. The lifted
-function stays beside it, for PORT_PPU_VECTOR=0 and PORT_PPU_NATIVE=check
-(port/core/vector_leaf.cpp).
+Around a call the registers changed since the last one go back to ctx first
+and all are read again after it, so the callee sees and leaves what it would.
+VSCR[NJ] is taken once, at entry: nothing in the title writes it. A vector
+statement this does not know is kept as lifted, on spilled registers; anything
+else unknown leaves the function as it was. The lifted function stays beside
+it, for PORT_PPU_VECTOR=0 and, when the function calls nothing,
+PORT_PPU_NATIVE=check (port/core/vector_leaf.cpp).
 
 generate.py runs it on the functions recompile.json names (vector_leaf). No
 game code is in this file: it works on the player's own generated sources.
@@ -137,7 +139,7 @@ def vector_statement(s, flushed, stats):
             put(g[1], False); return 'v%s = pv_lvlx(vm_base, %s);' % (g[1], g[0])
     # Not a form with a host-order equivalent: as lifted, on spilled registers.
     regs = sorted(set(re.findall(r'ctx->vr\[(\d+)\]', s)), key=int)
-    if not regs or re.search(r'&ctx->(?!vr\[)|vm_raw_st|VM_RAW_ST', s):
+    if not regs or re.search(r'&ctx->(?!vr\[|vscr\b)|vm_raw_st|VM_RAW_ST', s):
         raise Unsupported(s)
     stats['spilled'] = stats.get('spilled', 0) + 1
     body = re.sub(r'ctx->vr\[(\d+)\]', r's\1', s)
@@ -155,64 +157,117 @@ def rewrite(name, text, stats=None):
     lines = text.split('\n')
     if lines[0] != 'void %s(ppu_context* ctx) {' % name or lines[-1] != '}':
         raise Unsupported('not a lifted function: ' + lines[0])
-    if re.search(r'reserve_|ps3_indirect_call|\bfunc_[0-9A-F]+\(ctx\)|DRAIN_TRAMPOLINE|lv2_|syscall|ctx->(fpscr|cia|thread_id|vrsave)', text):
-        raise Unsupported('calls or reservations')
-    body, flushed = [], set()
+    if re.search(r'lv2_|syscall|ctx->(fpscr|cia|thread_id|vrsave)', text):
+        raise Unsupported('system state')
+    CALL = re.compile(r'^(.*?)((?:func_[0-9A-F]{8}|ps3_indirect_call)\(ctx\);)( DRAIN_TRAMPOLINE\(ctx\);)$')
+    SWITCH = re.compile(r'^(switch \(\(uint32_t\)ctx->ctr\) \{ (?:case 0x[0-9A-Fa-f]+u: goto loc_[0-9A-F]+; ?)+)default: ps3_indirect_call\(ctx\); return; \} return;$')
+    calls, body, flushed = 0, [], set()
+
+    def locals_of(t):
+        t = re.sub(r'\breturn;', 'goto pv_out;', t)
+        t = re.sub(r'ctx->gpr\[(\d+)\]', r'g\1', t)
+        t = re.sub(r'ctx->fpr\[(\d+)\]', r'f\1_', t)
+        t = re.sub(r'ctx->(cr|xer|lr|ctr)\b', r'\1_', t)
+        t = re.sub(r'(?<!&)ctx->vscr\b', 'vscr_', t)
+        t = re.sub(r'\bvm_write(8|16|32|64)\(', r'pv_write(log, \1, ', t)
+        if re.search(r'vm_raw_st|VM_RAW_ST', t):
+            raise Unsupported(t)
+        if re.search(r'\bctx\b(?!->(reserve_addr|reserve_value|reserve_valid|vscr)\b)', t):
+            raise Unsupported(t)
+        return t
+
+    # Statements on locals; a call is ('call', text before it, call, after).
     for raw in lines[1:-1]:
         s = raw.strip()
         if not s:
             continue
         if re.match(r'^loc_[0-9A-F]+:$', s):
             flushed.clear()
-            body.append(s)
+            body.append(('label', s))
             continue
+        m = CALL.match(s)
+        if m:
+            calls += 1
+            flushed.clear()
+            if m.group(1).strip():
+                body.append(('stmt', locals_of(m.group(1).strip())))
+            body.append(('call', m.group(2) + m.group(3)))
+            continue
+        m = SWITCH.match(s)
+        if m:
+            calls += 1
+            body.append(('switch', locals_of(m.group(1))))
+            continue
+        if re.search(r'\b(func_[0-9A-F]{8}|ps3_\w+)\(', s):
+            raise Unsupported(s)
         if 'ctx->vr[' in s:
             s = vector_statement(s, flushed, stats)
-        # Returns go through the write-back.
-        s = re.sub(r'\breturn;', 'goto pv_out;', s)
-        s = re.sub(r'ctx->gpr\[(\d+)\]', r'g\1', s)
-        s = re.sub(r'ctx->fpr\[(\d+)\]', r'f\1_', s)
-        s = re.sub(r'ctx->(cr|xer|lr|ctr)\b', r'\1_', s)
-        s = s.replace('ctx->vscr', 'vscr_')
-        s = re.sub(r'\bvm_write(8|16|32|64)\(', r'pv_write(log, \1, ', s)
-        if re.search(r'vm_raw_st|VM_RAW_ST', s):
-            raise Unsupported(s)
-        if re.search(r'\bctx\b', s):
-            raise Unsupported(s)
-        body.append('    ' + s)
-    joined = '\n'.join(body)
+        body.append(('stmt', locals_of(s)))
+    joined = '\n'.join(t for k, t in body if k in ('stmt', 'switch'))
     gs = sorted(set(re.findall(r'\bg(\d+)\b', joined)), key=int)
     fs = sorted(set(re.findall(r'\bf(\d+)_\b', joined)), key=int)
     vs = sorted(set(re.findall(r'\bv(\d+)\b', joined)), key=int)
     special = [x for x in ('cr', 'xer', 'lr', 'ctr') if re.search(r'\b%s_\b' % x, joined)]
     kind = {'cr': 'uint32_t', 'xer': 'uint32_t', 'lr': 'uint64_t', 'ctr': 'uint64_t'}
 
-    def written(var):
-        return re.search(r'\b%s (=|\+=|-=)(?!=)' % var, joined) or re.search(r'&%s\b' % var, joined)
+    var = ['g' + n for n in gs] + ['f%s_' % n for n in fs] + ['v' + n for n in vs] + [x + '_' for x in special]
+    put, get = {}, {}
+    for n in gs:
+        put['g' + n], get['g' + n] = 'ctx->gpr[%s] = g%s;' % (n, n), 'g%s = ctx->gpr[%s];' % (n, n)
+    for n in fs:
+        put['f%s_' % n], get['f%s_' % n] = 'ctx->fpr[%s] = f%s_;' % (n, n), 'f%s_ = ctx->fpr[%s];' % (n, n)
+    for n in vs:
+        put['v' + n], get['v' + n] = 'vmx_st(&ctx->vr[%s], v%s);' % (n, n), 'v%s = vmx_ld(&ctx->vr[%s]);' % (n, n)
+    for x in special:
+        put[x + '_'], get[x + '_'] = 'ctx->%s = %s_;' % (x, x), '%s_ = ctx->%s;' % (x, x)
+    assign = re.compile(r'(?:\b(%s) (?:=|\+=|-=|\|=|&=)(?!=))|&(%s)\b' % ('|'.join(var) or '-', '|'.join(var) or '-'))
+
+    def writes(t):
+        return {x for m in assign.finditer(t) for x in m.groups() if x}
+    written = writes(joined)
+
+    def back(names):
+        return ' '.join(put[x] for x in var if x in names)
     out = ['static inline __attribute__((always_inline)) void %s_body(ppu_context* ctx, const bool nj, const bool log) {' % name,
            '    const uint32_t vscr_ = ctx->vscr; (void)vscr_;']
     out += ['    uint64_t g%s = ctx->gpr[%s];' % (n, n) for n in gs]
     out += ['    double f%s_ = ctx->fpr[%s];' % (n, n) for n in fs]
     out += ['    __m128i v%s = vmx_ld(&ctx->vr[%s]);' % (n, n) for n in vs]
     out += ['    %s %s_ = ctx->%s;' % (kind[x], x, x) for x in special]
-    out += body
+    reload = ' '.join(get[x] for x in var)
+    # Registers that may differ from ctx: what was written since the last call,
+    # or anything the function writes once control can come from elsewhere.
+    dirty = set()
+    for k, t in body:
+        if k == 'label':
+            out.append(t)
+            dirty = set(written)
+        elif k == 'stmt':
+            out.append('    ' + t)
+            dirty |= writes(t)
+        elif k == 'call':
+            out.append('    { %s %s %s }' % (back(dirty), t, reload))
+            dirty = set()
+        else:
+            out.append('    %sdefault: { %s ps3_indirect_call(ctx); return; } }' % (t, back(dirty)))
     out.append('pv_out: __attribute__((unused));')
-    out += ['    ctx->gpr[%s] = g%s;' % (n, n) for n in gs if written('g' + n)]
-    out += ['    ctx->fpr[%s] = f%s_;' % (n, n) for n in fs if written('f%s_' % n)]
-    out += ['    vmx_st(&ctx->vr[%s], v%s);' % (n, n) for n in vs if written('v' + n)]
-    out += ['    ctx->%s = %s_;' % (x, x) for x in special if written(x + '_')]
+    out += ['    ' + put[x] for x in var if x in written]
     out.append('}')
+    stats['calls'] = calls
     lifted = ['static void %s_lifted(ppu_context* ctx) {' % name] + lines[1:]
+    check = [] if calls else [
+        '__attribute__((cold)) static void %s_logged(ppu_context* ctx) { %s_body(ctx, (ctx->vscr & VMX_NJ) != 0, true); }'
+        % (name, name)]
+    run = ['    if (__builtin_expect(port_vector_leaf_mode == 1, 1)) { %s_vec(ctx); return; }' % name,
+           '    if (port_vector_leaf_mode == 0) { %s_lifted(ctx); return; }' % name,
+           '    port_vector_leaf_check("%s", %s_lifted, %s_logged, ctx);' % (name, name, name)]
+    if calls:       # what the callees do cannot be undone: no check
+        run = ['    if (__builtin_expect(port_vector_leaf_mode != 0, 1)) %s_vec(ctx); else %s_lifted(ctx);' % (name, name)]
     return '\n'.join(
         ['#ifdef PORT_VECTOR_LEAF'] + out +
         ['static void %s_vec(ppu_context* ctx) { if (ctx->vscr & VMX_NJ) %s_body(ctx, true, false); else %s_body(ctx, false, false); }'
-         % (name, name, name),
-         '__attribute__((cold)) static void %s_logged(ppu_context* ctx) { %s_body(ctx, (ctx->vscr & VMX_NJ) != 0, true); }'
-         % (name, name)] + lifted +
-        ['void %s(ppu_context* ctx) {' % name,
-         '    if (__builtin_expect(port_vector_leaf_mode == 1, 1)) { %s_vec(ctx); return; }' % name,
-         '    if (port_vector_leaf_mode == 0) { %s_lifted(ctx); return; }' % name,
-         '    port_vector_leaf_check("%s", %s_lifted, %s_logged, ctx);' % (name, name, name), '}', '#else', text, '#endif'])
+         % (name, name, name)] + check + lifted +
+        ['void %s(ppu_context* ctx) {' % name] + run + ['}', '#else', text, '#endif'])
 
 
 def apply(ppu, names, log=print):
