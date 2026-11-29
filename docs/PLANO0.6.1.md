@@ -237,6 +237,29 @@ PPU da thread principal.
 > o lift leva 494 s (86 s sem o passe). **Falta:** compilar a forma de verificação e jogar sem nenhum `[nv-verify]`,
 > depois o A/B. **Memória:** a forma de verificação com 4 jobs encheu RAM e swap e o systemd-oomd matou o app (20/11);
 > compilar com `-j2`.
+>
+> **Verificado e medido em 29/11: correto na rota, sem ganho; não adotado.** A `func_0061A558` (133 mil linhas, dados
+> traduzidos como código: 41 mil instruções inválidas desde a primeira linha, nenhuma chamada direta) não compila com
+> os registradores em locais em 8 GB, nem com `-O0`. Corpos acima de 40 mil linhas agora ficam na forma original
+> (`MAX_LINES` em `ppu_lift_nv.py`): 1 função; 12,0 de 37,4 milhões de write-backs mantidos (68% cortados). Forma de
+> verificação: menus, cutscene e 3 minutos de luta na STG02, **nenhum `[nv-verify]`** (outras fases não foram
+> verificadas). A/B da forma normal, três pares intercalados, 60 s, Radeon integrada, sem PGO dos dois lados:
+>
+> | | Atual | Registradores locais |
+> |---|---|---|
+> | fps | 48,0; 49,1; 52,0 (49,7) | 52,2; 51,1; 47,7 (50,3) |
+> | busy (ms) | 20,33; 20,24; 19,10 (19,89) | 18,60; 19,45; 20,44 (19,50) |
+> | busy ajustado pelos desenhos (ms) | 19,32 | 19,47 |
+> | p95 (ms) | 23,9 | 24,2 |
+> | pior 5 s (fps) | 42,2; 42,8; 42,8 | 41,6; 41,6; 41,4 |
+> | `runTaskMain` | 94,5% | 94,5% |
+>
+> O fps de cada partida acompanha os desenhos por quadro que a cena teve (608 a 715 em média, ~1 ms a cada 100), então
+> a diferença bruta vem da cena. Ajustado, é empate; o pior 5 s é um pouco menor nos três pares. Executável 8,3%
+> maior (103 para 112 MB). Não medido com PGO.
+> **Memória:** a forma de verificação com `-j2`, dentro do grupo do app, encheu RAM e swap: em 28/11 o
+> systemd-oomd fechou o app de novo (swap 10,7 GB). Compilar num serviço à parte com teto: `systemd-run --user
+> --unit=... -p MemoryMax=8G -p MemorySwapMax=0 -p OOMPolicy=continue`, `ninja -j1`.
 
 5. `PPU_NV_LOCALS` e `PPU_MM`, primeiro com `PPU_NV_VERIFY=1`.
 6. Somar `PPU_DRAIN_ELIDE`.

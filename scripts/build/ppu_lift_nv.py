@@ -53,12 +53,21 @@ import ppu_nv_dirty as NV       # noqa: E402  (vendored beside this file)
 
 NV_STATS = {}
 
+# Bodies past this many lines keep the plain form. The EBOOT has one, the
+# 130,000 lines of func_0061A558: data taken for code, which nothing calls by
+# name; with its registers in locals GCC needs more than 8 GB for it.
+MAX_LINES = 40000
+
 # --- the pass, after every lift_function --------------------------------------
 _lift_function = L.PPULifter.lift_function
 
 
 def _lift_function_nv(self, *args, **kwargs):
     func = _lift_function(self, *args, **kwargs)
+    if len(func.body_lines) > MAX_LINES:
+        func.nv = None
+        NV_STATS['too_long'] = NV_STATS.get('too_long', 0) + 1
+        return func
     new, func.nv = NV.rewrite_function(func.body_lines, func.start_addr, verify=VERIFY,
                                        stats=NV_STATS, live=LIVE)
     if new is not None:
