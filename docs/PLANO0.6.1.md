@@ -316,6 +316,12 @@ Estas ideias não dependem do port do infamous2. Saem do profile do Battride e d
 
 ### M1: cache validado para `func_004B5120` (até ~10% da thread) [precisa do EBOOT]
 
+> **Feito em 29/11, ligado por padrão** (`PORT_PPU_LOOKUP_CACHE=0` desliga). Chaves de um contador, inserção só no fim
+> e lista duplamente encadeada: o acerto é conferido em O(1). `check`: 10 milhões de buscas, 0 diferenças, 99,98%
+> respondidas pelo cache. Seis pares sem PGO: pior 5 s 42,6 → 43,7 fps (todas as partidas com cache acima de todas
+> sem); ajustado pelos desenhos, −0,87 ms por quadro (~4,6%). Falta medir com PGO e rodar na Premium (código igual).
+> Detalhes em `docs/PERFORMANCE.md`; teste em `tests/test_ppu_lookup.sh`.
+
 A busca é limitada por latência, então o caminho é **não andar pela lista**. Em vez de invalidar o cache em toda
 função que mexe na lista, **valide o acerto em O(1)**:
 
