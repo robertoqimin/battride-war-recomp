@@ -308,9 +308,8 @@ estatísticas (triângulos e chamadas). A função começa com `cellGcmSetInvali
   registro. ~14–16 mil lotes por segundo na luta, todos pelo registro; cutscene e luta iguais ao motor RSX nas duas
   edições.
 
-Custo (STG02 60 s, 2D nativo nos dois lados, pares alternados): com o 3D pelo registro 50,2 e 50,5 fps, sem ele 49,4
-e 54,4. Média 1,5 fps abaixo, dentro da variação entre execuções. Por enquanto fica opcional: o ganho do 3D não vem
-de mover a montagem dos comandos, e sim dos próximos passos.
+Custo: ver "Custo das etapas 3D, medido de novo" abaixo (a primeira medição desta etapa não ligou o passe). Por
+enquanto fica opcional: o ganho do 3D não vem de mover a montagem dos comandos, e sim dos próximos passos.
 
 ## Cena 3D, etapa 2: os programas de fragmento da cena com shader nativo (28/11)
 
@@ -356,9 +355,8 @@ transcritos e conferidos do mesmo jeito: **39 programas da cena**, 52 no total.
 Resultado, GPU integrada, rota logos → luta: na edição normal, **todos os desenhos com shader nativo, nenhum pela
 tradução**. Na Premium, todos menos um: `6a7541d3b2edff15`, 1 desenho na rota inteira, que não apareceu no dump. Nenhum
 shader falhou ao compilar. Cutscene e luta saem iguais ao desenho pela tradução nas duas edições (sombras, luz, neblina,
-HUD). Custo (STG02 60 s, 2D e 3D pelo registro nos dois lados, pares alternados): nativo 50,1 e 52,5 fps, tradução
-52,4 e 51,6. Dentro da variação entre execuções, como esperado: o driver compila os dois para o mesmo código. O ganho
-está em não depender do descompilador para esses programas.
+HUD). Custo: ver "Custo das etapas 3D, medido de novo" abaixo. O ganho está em não depender do descompilador para
+esses programas.
 
 ## Cena 3D, etapa 3: vertex programs nativos, e as tabelas geradas localmente (28/11)
 
@@ -389,8 +387,33 @@ sombra de 4 amostras e reflexo de ambiente, que aparece uma vez no começo da ro
 
 Resultado, GPU integrada, rota logos → luta: **todos os desenhos com vertex e pixel shader nativos, nenhum pela
 tradução**, nas duas edições (920 mil desenhos na normal, 940 mil na Premium). Imagem igual. Sem as tabelas, o mesmo
-build roda tudo pela tradução. Custo (STG02 60 s, pares alternados): tudo nativo 54,7 e 50,2 fps, tudo pela tradução
-49,4 e 56,4. Dentro da variação.
+build roda tudo pela tradução.
+
+## Custo das etapas 3D, medido de novo (28/11)
+
+As primeiras medições das três etapas 3D não valiam. As variáveis foram passadas ao `bench_combat.py` como um
+argumento só (`"A=1 B=2"`, que vira `A="1 B=2"`), então os dois lados de cada par rodaram com a mesma configuração.
+Agora o script recusa esse formato. Ao refazer, apareceram mais dois problemas no script:
+
+- Com o passe nativo e o 3D pelo registro, o jogo não emite mais os próprios comandos de desenho: o `[fstat]` caía
+  para 11 desenhos por quadro, o script nunca via a luta (limite de 550) e ficava apertando O no tutorial. Agora os
+  marcadores do passe (`0xBA7E`, `0xBA7B`) contam como desenhos, um por desenho do jogo que substituem.
+- O tutorial pausa a luta, mas a cena continua animando atrás dele, então a contagem de desenhos não fica parada e o
+  script não apertava START. Agora, a cada 2,5 s, o script lê um quadro da janela e procura o rótulo START do
+  tutorial pelo contraste com a caixa: o rótulo pisca e sobe e desce alguns pixels. A referência é um recorte de um
+  quadro do próprio jogo, feito com `--make-tutorial-ref` e guardado em `analysis/bench/`, fora do git. Leva de 1 a
+  4 ms por quadro; nos quadros de teste, acertou todos com tutorial e nenhuma outra tela.
+
+Resultado (STG02 60 s, GPU integrada, quatro medições por configuração em duas rodadas de ordem inversa):
+
+| Configuração | fps | Média |
+|---|---|---|
+| 2D nativo | 54,5; 51,8; 52,0; 49,4 | 51,9 |
+| 2D nativo e 3D pelo registro | 56,4; 48,7; 49,1; 52,4 | 51,7 |
+| 2D, 3D pelo registro e shaders nativos | 49,7; 48,3; 52,9; 55,5 | 51,6 |
+
+As três empatam: a variação entre execuções (±3,5 fps) é maior que qualquer diferença. Mover os desenhos e os
+shaders para o lado nativo não custou nada mensurável, e também não ganhou nada.
 
 ## Próximos passos
 

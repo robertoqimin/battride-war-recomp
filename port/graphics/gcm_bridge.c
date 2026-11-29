@@ -1797,6 +1797,12 @@ static void gcm_fstat_method(u32 subch, u32 m, u32 v)
     s_fstat.dw++; s_fstat.cur_dw++;
     s_fstat.meth[subch & 7][(m & 0x1FFCu) >> 2]++;
     if (!subch && (m & 0x1FFCu) == 0x1808u && v) { s_fstat.draws++; s_fstat.cur_draws++; }
+    /* The native pass's markers stand for a draw of the game's each (a 2D
+     * record, a 3D batch: include/port_native_pass.h), so the count reads the
+     * same with the pass on; benchmarks find the fight by it. */
+    if ((m & 0x1FFCu) == 0x0100u && ((v >> 16) == 0xBA7Eu || (v >> 16) == 0xBA7Bu)) {
+        s_fstat.draws++; s_fstat.cur_draws++;
+    }
     if (!subch && (m & 0x1FFCu) == 0x1E9Cu) s_fstat.cur_vp++;     /* TRANSFORM_PROGRAM_LOAD */
     if (subch == 5 && (m & 0x1FFCu) == 0x0304u) s_fstat.cur_2d++;  /* NV308A SET_POINT */
     if ((m & 0x1FFCu) == 0x006Cu || (m & 0x1FFCu) == 0x1D6Cu) s_fstat.cur_sem++;  /* semaphore releases */

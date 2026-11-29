@@ -1350,7 +1350,7 @@ a parte mais longa e de maior risco, e quase não muda o fps (a thread de render
 > **Cena 3D, etapa 1, 28/11.** Os lotes do desenho indexado viram registros (streams de vértice, buffer de índices de
 > 16 bits): `PORT_NATIVE_3D=check` confere a decodificação com o que o desenho do jogo pôs (100% dos ~600 mil lotes da
 > rota, nas duas edições) e `PORT_NATIVE_3D=draw` troca o desenho do jogo por um marcador, com o motor desenhando a
-> partir do registro. Imagem igual; custo dentro do ruído (opcional por enquanto). Próximo: desenhar os lotes direto
+> partir do registro. Imagem igual; custo medido de novo depois, empatado (opcional por enquanto). Próximo: desenhar os lotes direto
 > no backend e escrever os programas de material mais usados.
 >
 > **Cena 3D, etapa 2, 28/11.** Os 37 programas de fragmento da cena da edição normal (materiais com G-buffer, sombra, rampa de luz,
@@ -1358,15 +1358,19 @@ a parte mais longa e de maior risco, e quase não muda o fps (a thread de render
 > ela por `fpcheck.py`, que interpreta os dois com entradas, constantes e texturas aleatórias: todos iguais.
 > `eng_pipeline_get` usa o shader de fragmento nativo sempre que o programa está na tabela (`PORT_NATIVE_SHADERS`), e
 > o descompilador de programas de fragmento não roda. Mais dois que só a Premium desenha. Rota logos → luta:
-> todos os desenhos nativos na edição normal, todos menos 1 na Premium. Imagem igual, custo dentro da variação (51,3
-> contra 52,0 fps em média). Próximo: vertex programs pelo mesmo caminho, desenhar os lotes direto no backend e
+> todos os desenhos nativos na edição normal, todos menos 1 na Premium. Imagem igual. Próximo: vertex programs pelo mesmo caminho, desenhar os lotes direto no backend e
 > cobrir outras fases.
 >
 > **Cena 3D, etapa 3, 28/11.** Os 22 vertex programs da rota (skinning por textura de vértice, luz, neblina) também
 > ganharam shader nativo, pelo mesmo caminho. As tabelas transcritas são programas do jogo, então saíram do
 > repositório. Agora são geradas localmente em `src/native/` por `scripts/shaders/make_tables.py`, a partir dos dumps de
 > shader do próprio jogo, e o motor só as inclui se existirem. Rota logos → luta: todos os desenhos com vertex e pixel
-> shader nativos nas duas edições, imagem igual, custo dentro da variação.
+> shader nativos nas duas edições, imagem igual.
+>
+> **Custo das etapas 3D, medido de novo, 28/11.** As primeiras medições não valiam: as variáveis foram passadas ao
+> benchmark num argumento só, e o script também não achava a luta com o passe ligado nem fechava o tutorial (corrigido:
+> marcadores contam no `[fstat]`, tutorial reconhecido por captura de tela). Quatro medições por configuração: só 2D
+> 51,9 fps, com 3D pelo registro 51,7, com shaders nativos 51,6. Empate dentro da variação (±3,5).
 
 ### N4 (pontual): sair do modelo de máquina do PS3
 

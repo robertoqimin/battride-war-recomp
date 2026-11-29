@@ -20,6 +20,13 @@ usage: bench_combat.py --binary <game executable> [--runs 3] [--seconds 60]
 The game, firmware and save data come from the repository's game/, firmware/
 and gamedata/ folders; the save is copied, never written.
 
+Tutorial prompts pause the first fight while the scene keeps animating behind
+them, so a steady draw count does not show them. With a reference image
+(--tutorial-ref, made once from a frame of your own game with
+--make-tutorial-ref; it stays local, in analysis/), every 2.5 s one frame of
+the window is read and START is pressed when the prompt's START label is on
+screen.
+
 On Windows, run it from the MSYS2 UCRT64 shell (the game's DLLs) with ffmpeg on
 PATH. There is no /proc there: no per-thread CPU, --pin or --stacks.
 """
@@ -68,7 +75,90 @@ def thread_times(pid):
     return out
 
 
-def run_once(binary, seconds, extra_env, work, stacks=0, pin=0, prefix=(), dump=None):
+# The START label of the tutorial prompt, as a 1280x720 frame of the window:
+# the reference is a crop of this rectangle (the label with a margin, as it
+# bobs a few pixels) from one frame with the prompt on screen.
+TUT_RECT = (1032, 432, 1118, 493)          # x0, y0, x1, y1, with a margin for the bob
+TUT_INNER = 8                              # the label itself is the rectangle less this margin
+
+
+def read_ppm(path):
+    data = path.read_bytes()
+    head, rest = data.split(b'\n', 1)
+    if head.strip() != b'P6':
+        raise ValueError('not a binary PPM')
+    dims, rest = rest.split(b'\n', 1)
+    while dims.startswith(b'#'):
+        dims, rest = rest.split(b'\n', 1)
+    w, h = map(int, dims.split())
+    _, pixels = rest.split(b'\n', 1)
+    if len(pixels) < w * h * 3:
+        raise EOFError('still being written')
+    return w, h, pixels
+
+
+def make_tutorial_ref(frame, out):
+    w, h, px = read_ppm(frame)
+    x0, y0, x1, y1 = TUT_RECT
+    if (w, h) != (1280, 720):
+        raise SystemExit('the frame must be 1280x720')
+    rows = b''.join(px[(y * w + x0) * 3:(y * w + x1) * 3] for y in range(y0, y1))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(b'P6\n%d %d\n255\n' % (x1 - x0, y1 - y0) + rows)
+
+
+class TutorialDetector:
+    """The prompt's START label: its white pixels white and the dark box
+    around them dark."""
+    def __init__(self, ref_path):
+        rw, rh, rpx = read_ppm(ref_path)
+        m = TUT_INNER
+        self.bright, self.dark = [], []
+        for y in range(m, rh - m):
+            for x in range(m, rw - m):
+                i = (y * rw + x) * 3
+                r, g, b = rpx[i], rpx[i + 1], rpx[i + 2]
+                if r > 200 and g > 200 and b > 200:
+                    self.bright.append((x - m, y - m))
+                elif r + g + b < 120:
+                    self.dark.append((x - m, y - m))
+        if len(self.bright) < 50 or len(self.dark) < 200:
+            raise SystemExit('%s does not look like the START label' % ref_path)
+
+    def seen(self, frame):
+        """Where the label is drawn, at any shift of up to TUT_INNER pixels
+        (it bobs a few). By contrast, not brightness: the label fades in and
+        out and the box over the scene is darker or lighter with what is
+        behind it, but the label's pixels stay well above the box's."""
+        w, h, px = frame
+        if (w, h) != (1280, 720):
+            return False
+        m = TUT_INNER
+        def lum(ox, oy, pts):
+            out = []
+            for bx, by in pts:
+                i = ((oy + by) * w + ox + bx) * 3
+                out.append(px[i] + px[i + 1] + px[i + 2])
+            return out
+        box = sorted(lum(TUT_RECT[0] + m, TUT_RECT[1] + m, self.dark))
+        level = box[len(box) * 3 // 4] + 240       # above the box's lighter quarter
+        miss_max = 0.15 * len(self.bright)
+        for dy in range(0, 2 * m + 1):
+            for dx in range(0, 2 * m + 1):
+                ox, oy = TUT_RECT[0] + dx, TUT_RECT[1] + dy
+                misses = 0
+                for bx, by in self.bright:
+                    i = ((oy + by) * w + ox + bx) * 3
+                    if px[i] + px[i + 1] + px[i + 2] <= level:
+                        misses += 1
+                        if misses > miss_max:
+                            break
+                if misses <= miss_max:
+                    return True
+        return False
+
+
+def run_once(binary, seconds, extra_env, work, stacks=0, pin=0, prefix=(), dump=None, tutorial=None):
     shutil.copytree(ROOT / 'gamedata', work / 'gamedata')
     pad = work / 'pad.txt'
     pad.touch()
@@ -81,8 +171,37 @@ def run_once(binary, seconds, extra_env, work, stacks=0, pin=0, prefix=(), dump=
                PAD_STICK='128,128,128,128', PAD_NO_KEYBOARD='1', PAD_ALWAYS_CHANGE='1',
                PORT_GCM_FRAME_STATS='30', PORT_FRAME_TIMES=str(frames))
     env.update(extra_env)
-    if dump:
-        env.update(PORT_WINDOW_DUMP=str(dump), PORT_WINDOW_DUMP_TRIGGER=str(work / 'dump-now'))
+    window_ppm, trigger = work / 'window.ppm', work / 'dump-now'
+    if dump or tutorial:
+        env.update(PORT_WINDOW_DUMP=str(window_ppm), PORT_WINDOW_DUMP_TRIGGER=str(trigger))
+    probe = {'pending': None, 'next': 0.0, 'dismissed': 0, 'seen_at': []}
+
+    def look(now, dump_now=False):
+        """Advance the window-frame reader: request a frame every 2.5 s (or
+        for --dump), and when one is in, copy it for --dump or check it for
+        the tutorial prompt. True when the prompt is on screen."""
+        if probe['pending']:
+            if trigger.exists() or not window_ppm.exists():
+                return False
+            kind = probe['pending']
+            try:
+                frame = read_ppm(window_ppm)
+            except (EOFError, ValueError):
+                return False                     # the game is still writing it
+            except OSError:
+                probe['pending'] = None
+                return False
+            probe['pending'] = None
+            if kind == 'dump':
+                shutil.copy2(window_ppm, dump)
+                return False
+            return bool(tutorial and tutorial.seen(frame))
+        if dump_now or (tutorial and now >= probe['next']):
+            window_ppm.unlink(missing_ok=True)
+            trigger.touch()
+            probe['pending'] = 'dump' if dump_now else 'look'
+            probe['next'] = now + 2.5
+        return False
     log_path = work / 'run.log'
     with log_path.open('w') as log:
         proc = subprocess.Popen([*prefix, str(binary), str(ROOT / 'game/EBOOT.ELF')], cwd=ROOT, env=env,
@@ -104,6 +223,16 @@ def run_once(binary, seconds, extra_env, work, stacks=0, pin=0, prefix=(), dump=
             # press until the scene moves: a paused frame repeats the same draw
             # count in every [fstat] line.
             for attempt in range(10):
+                if tutorial:
+                    # with the detector, press START only while the prompt shows
+                    until = time.monotonic() + 8
+                    while time.monotonic() < until:
+                        if look(time.monotonic()):
+                            pad.write_text('0x0008 40\n')
+                            probe['dismissed'] += 1
+                            until = time.monotonic() + 4
+                        time.sleep(.1)
+                    break
                 pad.write_text('0x0008 40\n')
                 time.sleep(4)
                 recent = [int(d) for d in re.findall(r'\[fstat\] flips=30.*?draws=(\d+)/frame',
@@ -128,9 +257,14 @@ def run_once(binary, seconds, extra_env, work, stacks=0, pin=0, prefix=(), dump=
                     next_sample = time.monotonic() + max(1.0, (seconds - 10) / stacks)
                 if proc.poll() is not None:
                     raise RuntimeError('the game exited during the benchmark; see ' + str(log_path))
-                if dump_at and time.monotonic() >= dump_at:   # one frame of the fight to --dump
-                    (work / 'dump-now').touch()
+                if dump_at and time.monotonic() >= dump_at and not probe['pending']:   # one fight frame to --dump
+                    look(time.monotonic(), dump_now=True)
                     dump_at = None
+                elif look(time.monotonic()):            # the tutorial prompt: START closes it
+                    pad.write_text('0x0008 40\n')
+                    probe['dismissed'] += 1
+                    probe['seen_at'].append(round(time.monotonic() - t0, 1))
+                    next_press = time.monotonic() + 1.5
                 # Later tutorial prompts pause the fight too, 15-30 s into it,
                 # and SQUARE does not close them: the window was then mostly a
                 # still screen at the game's 60 fps cap. A pause shows as the
@@ -190,7 +324,8 @@ def run_once(binary, seconds, extra_env, work, stacks=0, pin=0, prefix=(), dump=
         threads['%s/%d' % (names.get(tid, name), tid)] = 100.0 * (ticks - before) / CLK_TCK / wall
     if samples:
         (work / 'stacks.txt').write_text('\n\n'.join(samples))
-    return window, threads, stack_summary(samples, names) if stacks else {}, draws, unfreezes
+    return (window, threads, stack_summary(samples, names) if stacks else {}, draws, unfreezes,
+            probe['dismissed'], probe['seen_at'])
 
 
 def physical_cores():
@@ -290,9 +425,25 @@ def main():
     ap.add_argument('--prefix', default='', help='command to start the game through, e.g. gamemoderun')
     ap.add_argument('--pin', type=int, default=0, help='experiment: give the N busiest threads a core each')
     ap.add_argument('--stacks', type=int, default=0, help='eu-stack snapshots per run (diagnostics; perturbs timing)')
-    ap.add_argument('env', nargs='*', help='extra ENV=VALUE for the game')
+    ap.add_argument('--tutorial-ref', type=Path, default=ROOT / 'analysis/bench/tutorial_start.ppm',
+                    help='crop of the tutorial prompt\'s START label (see --make-tutorial-ref)')
+    ap.add_argument('--make-tutorial-ref', type=Path, metavar='FRAME.ppm',
+                    help='write --tutorial-ref from a 1280x720 window frame showing the prompt, and exit')
+    ap.add_argument('env', nargs='*', help='extra ENV=VALUE for the game, one per argument')
     args = ap.parse_args()
+    if args.make_tutorial_ref:
+        make_tutorial_ref(args.make_tutorial_ref, args.tutorial_ref)
+        print('wrote', args.tutorial_ref)
+        return
+    for e in args.env:
+        # "A=1 B=2" as one argument would set A to "1 B=2"
+        if '=' not in e or re.search(r'\s\w+=', e):
+            ap.error('one ENV=VALUE per argument: %r' % e)
     extra = dict(e.split('=', 1) for e in args.env)
+    tutorial = TutorialDetector(args.tutorial_ref) if args.tutorial_ref.exists() else None
+    if not tutorial:
+        print('no %s: tutorial prompts are only caught when they freeze the draw count' % args.tutorial_ref,
+              flush=True)
     results = []
     for n in range(args.runs):
         # The scripted menu route sometimes stalls before the fight; that run
@@ -301,9 +452,9 @@ def main():
             with tempfile.TemporaryDirectory(prefix='bench-') as work:
                 try:
                     try:
-                        window, threads, stacks, draws, unfreezes = run_once(args.binary.resolve(), args.seconds, extra, Path(work),
-                                                           args.stacks, args.pin, args.prefix.split(),
-                                                           args.dump.resolve() if args.dump else None)
+                        window, threads, stacks, draws, unfreezes, dismissed, seen_at = run_once(
+                            args.binary.resolve(), args.seconds, extra, Path(work), args.stacks, args.pin,
+                            args.prefix.split(), args.dump.resolve() if args.dump else None, tutorial)
                     finally:
                         if args.keep_logs and (Path(work) / 'run.log').exists():
                             args.keep_logs.mkdir(parents=True, exist_ok=True)
@@ -319,6 +470,7 @@ def main():
                     print('run %d: %s; retrying' % (n + 1, e), flush=True)
         s = summarise(window)
         s['unfreeze_presses'] = unfreezes
+        s['tutorial_prompts'] = {'closed': dismissed, 'seconds_in': seen_at}
         s['draws'] = {'min': min(draws), 'mean': round(statistics.mean(draws)), 'max': max(draws),
                       'distinct': len(set(draws))} if draws else {}
         s['threads'] = {k: round(v, 1) for k, v in sorted(threads.items(), key=lambda kv: -kv[1])[:6]}
@@ -326,9 +478,9 @@ def main():
             s['stacks'] = {k: stacks[k.rsplit('/', 1)[1]] for k in s['threads'] if k.rsplit('/', 1)[1] in stacks}
         results.append(s)
         print('run %d: %.1f fps, p95 %.1f ms, >16.7 ms %d, >33 ms %d, 1%% low %.1f, worst 5 s %.1f, busy %.2f ms '
-              '(p95 %.2f, potential %.1f fps), paused %.1f s, draws %s | %s' % (
+              '(p95 %.2f, potential %.1f fps), paused %.1f s, tutorial prompts %d, draws %s | %s' % (
             n + 1, s['avg_fps'], s['p95_ms'], s['over_16_7'], s['over_33'], s['low1_fps'], s['worst5_fps'],
-            s['busy_ms'], s['busy_p95_ms'], s['potential_fps'], s['paused_s'],
+            s['busy_ms'], s['busy_p95_ms'], s['potential_fps'], s['paused_s'], dismissed,
             '%(min)d-%(max)d' % s['draws'] if s['draws'] else '?',
             ', '.join('%s %.0f%%' % kv for kv in list(s['threads'].items())[:4])), flush=True)
     keys = ('avg_fps', 'p95_ms', 'p99_ms', 'over_16_7', 'over_33', 'low1_fps', 'worst5_fps', 'busy_ms',
