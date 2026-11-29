@@ -1493,9 +1493,11 @@ const unsigned char* port_ppu_coh_bits = s_coh_bits;
 const int* port_ppu_coh_on = s_coh_on;
 int port_ppu_store_inline_ok = 0;
 uint32_t port_ppu_store_end = 0x10000u;   /* every store slow until computed */
+uint32_t port_ppu_store_span = 0;         /* the same, as store_wrap.c compares it */
 void port_ppu_store_gate_update(void)
 {
     port_ppu_store_end = port_ppu_store_end_for(port_ppu_store_inline_ok, g_null_sweep_hi, ppu_vm_size);
+    port_ppu_store_span = port_ppu_store_end - 0x10000u;
 }
 }
 static struct PortStoreInlineInit {

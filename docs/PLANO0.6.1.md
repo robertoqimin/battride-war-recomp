@@ -281,6 +281,13 @@ PPU da thread principal.
 
 ### Fase 3: stores e loads mais leves (2–4 dias)
 
+> **Stores mais curtos em `store_wrap.c`, escrito em 29/11, falta medir.** As leituras não têm o que cortar: 74% das
+> amostras de `vm_read32_inl` (7,7% da thread) são a espera do dado, e as conferências são menos de 2%. As gravações
+> fora dos chunks com memória inline (7,5% da thread) gastavam 24 instruções e 7 leituras: agora o bitmap de reservas é
+> lido pelo endereço, a base é a constante do `PORT_VM_FIXED`, o limite vem pronto (`port_ppu_store_span`) e o teste
+> "armado" saiu, porque um bit só é posto junto com ele. As condições que vão para o caminho lento são as mesmas
+> (`tests/test_ppu_memory.sh`).
+
 13. `PPU_ST_LEAN`, depois `PPU_ST_PMAP`. O `PPU_ST_PMAP` precisa do `g_ppu_st_pmap` no runtime, atualizado junto com
     o bitmap de reserva (`spu_coherency`, `spu_raw`). Escolha **um** caminho de store só, entre ele e o
     `store_wrap.c` com o `port_ppu_store_end`.

@@ -26,7 +26,8 @@ extern "C" {
 uint8_t* vm_base = memory.data();
 uint32_t ppu_vm_size = (uint32_t)memory.size(), ppu_hle_inject_base = 0x30000;
 int vm_inline_ok = 1, port_ppu_store_inline_ok = 1;
-uint32_t g_null_sweep_hi = 0, g_barrier_sync_watch = 0, port_ppu_store_end;
+uint32_t g_null_sweep_hi = 0, g_barrier_sync_watch = 0, port_ppu_store_end, port_ppu_store_span;
+extern unsigned char port_spu_coh_bitmap_data[];   // store_wrap.c reads the SDK's table itself
 const unsigned char* port_ppu_coh_bits = bits;
 const int* port_ppu_coh_on = &armed;
 }
@@ -70,6 +71,7 @@ void __wrap_vm_write64(uint64_t,uint64_t);
 }
 static void gate() {
     port_ppu_store_end=port_ppu_store_end_for(port_ppu_store_inline_ok,g_null_sweep_hi,ppu_vm_size);
+    port_ppu_store_span=port_ppu_store_end-0x10000u;
 }
 static bool via_wrap;   // store through store_wrap.c instead of the inline path
 static void store(unsigned n,uint64_t a,uint64_t v) {
@@ -113,8 +115,11 @@ int main() {
         port_ppu_store_inline_ok=0;gate();fallback(ea);port_ppu_store_inline_ok=1;gate();
         g_barrier_sync_watch=ea;fallback(ea);g_barrier_sync_watch=0;
         g_null_sweep_hi=1;gate();fallback(ea);g_null_sweep_hi=0;gate();
-        armed=1;bits[(ea>>7)>>3]|=(unsigned char)(1u<<((ea>>7)&7));fallback(ea);
-        bits[(ea>>7)>>3]=0;
+        armed=1;bits[(ea>>7)>>3]|=(unsigned char)(1u<<((ea>>7)&7));
+        port_spu_coh_bitmap_data[(ea>>7)>>3]|=(unsigned char)(1u<<((ea>>7)&7));fallback(ea);
+        for(unsigned line=ea>>7,k=line-8;k<=line+8;++k) if(k!=line) {   // its neighbours are not reserved
+            unsigned b=slow_writes;store(n,(uint64_t)k<<7,5);assert(slow_writes==b);}
+        bits[(ea>>7)>>3]=0;port_spu_coh_bitmap_data[(ea>>7)>>3]=0;
         unsigned before=slow_writes;store(n,ea,456);assert(slow_writes==before);
         armed=0;
         fallback(0);fallback(0x1234);fallback(0xE0004000u);
