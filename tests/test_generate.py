@@ -90,6 +90,20 @@ class GenerateCacheTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             g.hook_graphics_buffers(ppu, '0x00000999')
 
+    def test_palette_hook_goes_in_front_of_the_loop(self):
+        ppu = self.dir / 'recomp'
+        ppu.mkdir()
+        body = 'void func_00000100(ppu_context* ctx) {\nloc_00000110:\n    x();\n    goto loc_00000110;\nloc_00000120:\n}\n'
+        (ppu / 'ppu_recomp_000.cpp').write_text(body)
+        g.hook_palette_loop(ppu, '0x00000110', '0x00000120')
+        lines = (ppu / 'ppu_recomp_000.cpp').read_text().split('\n')
+        self.assertIn('port_palette_loop', lines[0])
+        self.assertEqual([x.strip() for x in lines[2:]],
+                         ['if (port_palette_loop(ctx)) goto loc_00000120;', 'loc_00000110:', 'x();',
+                          'goto loc_00000110;', 'loc_00000120:', 'port_palette_done(ctx);', '}', ''])
+        with self.assertRaises(RuntimeError):
+            g.hook_palette_loop(ppu, '0x00000110', '0x00000999')
+
     def test_the_edition_names_the_native_code(self):
         ppu = self.dir / 'recomp'
         ppu.mkdir()
@@ -128,6 +142,9 @@ class EditionTests(unittest.TestCase):
             self.assertIn(a['flags_unit'], a['fast_memory'])
             for key in ('arena_hook_return', 'memmove'):
                 self.assertRegex(e[key], r'^0x[0-9A-F]{8}$')
+            self.assertEqual(len(e['palette_loop']), 2)
+            for a in e['palette_loop']:
+                self.assertRegex(a, r'^0x[0-9A-F]{8}$')
             for key in ('toc_effect_manager', 'toc_primitive_table', 'toc_render_device'):
                 self.assertRegex(e[key], r'^0x[0-9A-F]{4}$')
 

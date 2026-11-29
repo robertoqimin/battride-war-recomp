@@ -363,6 +363,7 @@ endif()
 add_executable(${PROJECT_NAME}
     "${PORT_SRC}/core/main.cpp"
     "${PORT_SRC}/core/stubs.cpp"
+    "${PORT_SRC}/core/palette_native.cpp"
     "${PORT_SRC}/audio/sail_bridge.cpp"
     "${PORT_SRC}/spu/spu_bridge.c"
     ${PS3RECOMP_SCAFFOLD}

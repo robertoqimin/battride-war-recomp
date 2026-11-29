@@ -45,6 +45,7 @@ port/core/draw_probe.cpp
 port/core/frame_limiter.cpp
 port/core/loader_bridge.cpp
 port/core/main.cpp
+port/core/palette_native.cpp
 port/core/ppu_native.cpp
 port/core/store_wrap.c
 port/core/stubs.cpp
@@ -100,8 +101,14 @@ tests/test_input_bridge.sh
 tests/test_lift_audio.py
 tests/test_lwcond.cpp
 tests/test_lwcond.sh
+tests/test_ppu_lookup.cpp
+tests/test_ppu_lookup.sh
 tests/test_ppu_memory.cpp
 tests/test_ppu_memory.sh
+tests/test_ppu_pair.cpp
+tests/test_ppu_pair.sh
+tests/test_ppu_palette.cpp
+tests/test_ppu_palette.sh
 tests/test_publication.py
 tests/test_sail.cpp
 tests/test_sail.sh

@@ -41,6 +41,29 @@ def hook_graphics_buffers(ppu, ret):
     with open(path, 'w', newline='') as f:
         f.write('\n'.join(lines))
 
+# The bone-palette loop (port/core/palette_native.cpp), by the guest addresses
+# of its first instruction and of its exit (recompile.json, palette_loop): the
+# native loop runs in front of the lifted one and, when it did, skips it.
+
+def hook_palette_loop(ppu, loop, done):
+    head, tail = ('loc_%08X:' % int(a, 16) for a in (loop, done))
+    hits = []
+    for path in sorted(ppu.glob('ppu_recomp_*.cpp')):
+        with open(path, newline='') as f:
+            text = f.read()
+        if head in text and tail in text:
+            hits.append((path, text.split('\n')))
+    if len(hits) != 1 or hits[0][1].count(head) != 1 or hits[0][1].count(tail) != 1:
+        raise RuntimeError('palette hook: expected one loop from %s to %s' % (loop, done))
+    path, lines = hits[0]
+    at = lines.index(tail)
+    lines.insert(at + 1, '        port_palette_done(ctx);')
+    at = lines.index(head)
+    lines.insert(at, '        if (port_palette_loop(ctx)) goto %s;' % tail[:-1])
+    lines.insert(0, 'extern "C" int port_palette_loop(struct ppu_context*); extern "C" void port_palette_done(struct ppu_context*);')
+    with open(path, 'w', newline='') as f:
+        f.write('\n'.join(lines))
+
 # Where the functions the port tunes landed (recompile.json, an edition's
 # chunk_anchors), for CMake: the lifter splits the code into chunks by size, so
 # their numbers change with the EBOOT (another edition) or the lifter. With them,
@@ -269,6 +292,10 @@ def main():
              '--hle-stubs', analysis / 'EBOOT.imports.json', '--output', ppu,
              '--jobs', args.jobs, '--chunk-lines', '80000'])
         hook_graphics_buffers(ppu, edition['arena_hook_return'])
+        # The hook reads and writes ctx; the register-locals lift keeps the
+        # guest registers in C locals.
+        if os.environ.get('PORT_PPU_NV', '0') in ('', '0'):
+            hook_palette_loop(ppu, *edition['palette_loop'])
         pin_vm_base(ppu)
         chunk_map(ppu, edition['chunk_anchors'], edition)
         run([sys.executable, sdk / 'tools/build_spu_workloads.py', '--input', elf,
