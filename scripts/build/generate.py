@@ -11,6 +11,8 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import vector_leaf  # noqa: E402
 
 def run(args, **kwargs):
     subprocess.run([str(x) for x in args], check=True, **kwargs)
@@ -145,7 +147,7 @@ def cache_key(sdk, elf_digest, dev_flash):
     except Exception:
         add('capstone', b'unknown')
     files = [ROOT / 'recompile.json', ROOT / 'scripts/build/generate.py', ROOT / 'scripts/build/lift_audio_spu.py',
-             ROOT / 'scripts/build/ppu_lift_nv.py', ROOT / 'scripts/build/ppu_nv_dirty.py']
+             ROOT / 'scripts/build/ppu_lift_nv.py', ROOT / 'scripts/build/ppu_nv_dirty.py', ROOT / 'scripts/build/vector_leaf.py']
     # The register-locals lift and its checking form give other sources.
     for name in ('PORT_PPU_NV', 'PORT_PPU_NV_VERIFY', 'PPU_NV_LIVE', 'PPU_NV_VRALL', 'PPU_NV_FLAGS'):
         add('env/' + name, os.environ.get(name, '').encode())
@@ -296,6 +298,7 @@ def main():
         # guest registers in C locals.
         if os.environ.get('PORT_PPU_NV', '0') in ('', '0'):
             hook_palette_loop(ppu, *edition['palette_loop'])
+            vector_leaf.apply(ppu, edition['vector_leaf'])
         pin_vm_base(ppu)
         chunk_map(ppu, edition['chunk_anchors'], edition)
         run([sys.executable, sdk / 'tools/build_spu_workloads.py', '--input', elf,

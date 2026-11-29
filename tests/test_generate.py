@@ -104,6 +104,32 @@ class GenerateCacheTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             g.hook_palette_loop(ppu, '0x00000110', '0x00000999')
 
+    def test_vector_leaf_rewrites_what_it_knows(self):
+        ppu = self.dir / 'recomp'
+        ppu.mkdir()
+        leaf = ('void func_00000100(ppu_context* ctx) {\n'
+                '        ctx->gpr[10] = ctx->gpr[4] + (int64_t)(0x10);\n'
+                '        { uint64_t ea = (ctx->gpr[10]) & ~0xFULL; vm_raw_ld16(&ctx->vr[2], ea); }\n'
+                '        vmx_vmaddfp(&ctx->vr[3], &ctx->vr[2], &ctx->vr[1], &ctx->vr[2], ctx->vscr);\n'
+                '        vmx_vaddfp(&ctx->vr[3], &ctx->vr[3], &ctx->vr[3], ctx->vscr);\n'
+                '        vmx_unknown(&ctx->vr[4], &ctx->vr[3]);\n'
+                '        return;\n}')
+        call = 'void func_00000200(ppu_context* ctx) {\n        func_00000100(ctx); DRAIN_TRAMPOLINE(ctx);\n}'
+        (ppu / 'ppu_recomp_000.cpp').write_text('#include "ppu_recomp.h"\n' + leaf + '\n\n' + call + '\n')
+        log = []
+        self.assertEqual(g.vector_leaf.apply(ppu, ['func_00000100', 'func_00000200'], log.append), {'func_00000100'})
+        text = (ppu / 'ppu_recomp_000.cpp').read_text()
+        self.assertIn('v2 = pv_lvx(vm_base, (g10));', text)
+        self.assertIn('v3 = pv_madd(pv_flush(v2, nj), pv_flush(v1, nj), pv_flush(v2, nj), nj);', text)
+        self.assertIn('v3 = pv_add(v3, v3, nj);', text)                   # known flushed
+        self.assertIn('vmx_unknown(&s4, &s3);', text)                       # as lifted, on spilled registers
+        self.assertIn('goto pv_out;', text)
+        self.assertIn('static void func_00000100_lifted(ppu_context* ctx)', text)
+        self.assertIn(call, text)                                            # calls: left as lifted
+        self.assertTrue(any('func_00000200 left as lifted' in x for x in log))
+        with self.assertRaises(RuntimeError):
+            g.vector_leaf.apply(ppu, ['func_DEADBEEF'], log.append)
+
     def test_the_edition_names_the_native_code(self):
         ppu = self.dir / 'recomp'
         ppu.mkdir()
@@ -142,6 +168,9 @@ class EditionTests(unittest.TestCase):
             self.assertIn(a['flags_unit'], a['fast_memory'])
             for key in ('arena_hook_return', 'memmove'):
                 self.assertRegex(e[key], r'^0x[0-9A-F]{8}$')
+            self.assertEqual(len(set(e['vector_leaf'])), len(e['vector_leaf']))
+            for name in e['vector_leaf']:
+                self.assertRegex(name, r'^func_[0-9A-F]{8}$')
             self.assertEqual(len(e['palette_loop']), 2)
             for a in e['palette_loop']:
                 self.assertRegex(a, r'^0x[0-9A-F]{8}$')
