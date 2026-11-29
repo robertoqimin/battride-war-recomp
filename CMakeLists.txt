@@ -84,14 +84,12 @@ message(STATUS "Lifted sources:  ${RECOMP_SOURCE_COUNT} file(s)")
 # that file existed gets the BLJS10220 values.
 set(PORT_TITLE_ID "BLJS10220")
 set(PORT_FN_NATIVE_LOOKUP "func_004B5120")
-set(PORT_FN_PAIR_TEST "func_0042D188")
 set(PORT_FN_FRAME_LIMITER "func_003ABE20")
 set(PORT_GUEST_MEMMOVE "0x0036FA74")
 set(PORT_TOC_EFFECT_MANAGER "0x3790")
 set(PORT_TOC_PRIMITIVE_TABLE "0x3800")
 set(PORT_TOC_RENDER_DEVICE "0x63F4")
 set(PORT_CHUNK_NATIVE_LOOKUP "029")
-set(PORT_CHUNK_PAIR_TEST "015")
 set(PORT_CHUNK_FRAME_LIMITER "013")
 set(PORT_CHUNK_HOT_O3 "029")
 set(PORT_CHUNK_FLAGS_UNIT "017")
@@ -605,10 +603,11 @@ if(PORT_PPU_NATIVE AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU" AND (NOT WIN32 
             COMPILE_DEFINITIONS "PORT_FN_NATIVE_LOOKUP=${PORT_FN_NATIVE_LOOKUP}")
         target_sources(${PROJECT_NAME} PRIVATE "${PORT_SRC}/core/ppu_native.cpp")
         message(STATUS "Native PPU:      ${PORT_FN_NATIVE_LOOKUP} (chunk ${PORT_PPU_NATIVE_CHUNK})")
-        # The collision pair test's early reject, in its own chunk.
+        # The collision pair test's early reject, in its own chunk. Named only by
+        # port_chunks.cmake: no default, as another edition's function could have that name.
         set(pair_source "${RECOMP_DIR}/ppu_recomp_${PORT_CHUNK_PAIR_TEST}.cpp")
         set(pair_defined "")
-        if(EXISTS "${pair_source}" AND NOT pair_source STREQUAL source)
+        if(PORT_FN_PAIR_TEST AND EXISTS "${pair_source}" AND NOT pair_source STREQUAL source)
             file(STRINGS "${pair_source}" pair_defined REGEX "^void ${PORT_FN_PAIR_TEST}\\(ppu_context\\* ctx\\) {")
         endif()
         if(pair_defined)
