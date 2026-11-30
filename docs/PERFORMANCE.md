@@ -305,7 +305,7 @@ Adopted: the last line, +1.76 fps over the published state, better in every roun
 
 An earlier A/B (29 November) showed the 60 functions 1.5 fps below the 43. Its "60" was the executable with the indirect calls switched off by `PORT_ICALL_FAST=0`, whose slow path the published one does not have, so it is not evidence about the functions; the gain of the indirect calls it gave (+1.96) is too high for the same reason.
 
-`PORT_PPU_NATIVE=check` played 120 s of STG02 and the first 12 Free Mission entries in both editions with the 60 functions and these two changes: 26 runs, 0 differences. The adopted executable (43 of the same functions) was not played in `check` itself.
+`PORT_PPU_NATIVE=check` played 120 s of STG02 and the first 12 Free Mission entries in both editions with the 60 functions and these two changes: 26 runs, 0 differences. The adopted executables (43 of the same functions) then played 120 s of STG02 in `check` in each edition: 41 and 40.5 million vector leaf calls, 0 differences. `check` compares the leaf functions, the palette loop, the pair test and the list lookup; the indirect calls, the stores and the functions that call others only run in it, and are covered by their tests.
 
 ## Where the time goes in a fight, and O3 on the busiest chunks (2026-11-15, not adopted)
 
