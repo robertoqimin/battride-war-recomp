@@ -285,6 +285,28 @@ What a callee does cannot be undone, so these have no `check` in the game; `PORT
 
 Five interleaved pairs, no PGO, the 20-function executable against the 43-function one: worst 5 s 50.2 fps (49.6-50.8) against 51.4 (50.8-51.8), higher in every pair; p95 22.1 against 21.2 ms; average 56.8 against 57.4 fps; 16.39 against 16.12 ms at 650 draws a frame, with the runs overlapping.
 
+## Indirect calls, lighter stores, and 17 more vector functions (2026-11-30)
+
+Three changes, each measured on its own step: five interleaved rounds of five executables, 60 s of STG02, no PGO, integrated Radeon (`scripts/perf/test_suite.py --parts ab`).
+
+| Executable | Worst 5 s (fps) | Runs | Average fps | Busy ms at 650 draws | Against the line above |
+|---|---|---|---|---|---|
+| 43 vector functions (as published) | 51.56 | 51.4-51.8 | 57.4 | 16.07 | - |
+| 60 vector functions | 51.20 | 50.8-51.4 | 57.2 | 16.04 | -0.36, tie |
+| + indirect calls | 52.32 | 52.0-52.6 | 57.7 | 15.98 | +1.12, better in every round |
+| + lighter stores | 52.56 | 52.2-53.2 | 57.7 | 15.92 | +0.24, tie (three rounds better, two equal) |
+| 43 functions, indirect calls and stores | 53.32 | 53.0-53.8 | 58.2 | 15.41 | +0.76, better in every round (runs overlap) |
+
+Adopted: the last line, +1.76 fps over the published state, better in every round.
+
+- Indirect calls (`PORT_ICALL_FAST=0` off): `ps3_indirect_call` takes a path without the diagnostics, with a per-thread target cache (`include/port_icall_cache.h`).
+- Lighter stores (`port/core/store_wrap.c`): an earlier A/B of five rounds gave them +0.84 (better in all five), so over both 8 rounds were better, 2 equal and none worse. Alone they are small; 43 functions with the indirect calls and without them was not measured.
+- 17 more vector functions, not adopted: they pass every test, and `check` of the leaf ones had 0 differences, but they do not pay here. They are in `29aef60`, reverted by `8c8cd7d`.
+
+An earlier A/B (29 November) showed the 60 functions 1.5 fps below the 43. Its "60" was the executable with the indirect calls switched off by `PORT_ICALL_FAST=0`, whose slow path the published one does not have, so it is not evidence about the functions; the gain of the indirect calls it gave (+1.96) is too high for the same reason.
+
+`PORT_PPU_NATIVE=check` played 120 s of STG02 and the first 12 Free Mission entries in both editions with the 60 functions and these two changes: 26 runs, 0 differences. The adopted executable (43 of the same functions) was not played in `check` itself.
+
 ## Where the time goes in a fight, and O3 on the busiest chunks (2026-11-15, not adopted)
 
 STG02 fighting, no PGO, on the integrated Radeon and on the GTX 1650 (details in [RELEASE_0.6.0.md](RELEASE_0.6.0.md), step 1): `runTaskMain` is at 93% of a core with either GPU (48-52 fps), the render thread at 45%, the integrated GPU 31% busy, and the fastest core holds its 4.0 GHz boost, so the CPU thread alone limits the frame rate. Below the 60 fps cap the frame limiter does not spin: clock reads are 0.1% of `runTaskMain` in a fight. Chunks 021 and 015 hold 25% of the thread's samples and were built at `-O2`. Building them at `-O3` too (+0.7 MB) measured, over three interleaved pairs on the integrated GPU: 48.8 against 50.3 fps on average (lower in two pairs of three), worst 5 s 39.8 against 39.9, p95 26.1 against 25.6 ms. Not adopted; only chunk 029 stays at `-O3`.

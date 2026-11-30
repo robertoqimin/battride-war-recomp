@@ -281,12 +281,14 @@ PPU da thread principal.
 
 ### Fase 3: stores e loads mais leves (2–4 dias)
 
-> **Stores mais curtos em `store_wrap.c`, escrito em 29/11, falta medir.** As leituras não têm o que cortar: 74% das
+> **Stores mais curtos em `store_wrap.c`, adotados em 30/11.** As leituras não têm o que cortar: 74% das
 > amostras de `vm_read32_inl` (7,7% da thread) são a espera do dado, e as conferências são menos de 2%. As gravações
 > fora dos chunks com memória inline (7,5% da thread) gastavam 24 instruções e 7 leituras: agora o bitmap de reservas é
 > lido pelo endereço, a base é a constante do `PORT_VM_FIXED`, o limite vem pronto (`port_ppu_store_span`) e o teste
 > "armado" saiu, porque um bit só é posto junto com ele. As condições que vão para o caminho lento são as mesmas
-> (`tests/test_ppu_memory.sh`).
+> (`tests/test_ppu_memory.sh`). Dois A/B de cinco rodadas, só com esta mudança: pior 5 s +0,8 fps (melhor nas cinco) e
+> +0,2 (melhor em três, igual em duas). Sozinhos são pouco; ficaram porque nenhuma rodada piorou e o conjunto que os
+> inclui foi melhor em todas (M6). O conjunto sem eles não foi medido.
 
 13. `PPU_ST_LEAN`, depois `PPU_ST_PMAP`. O `PPU_ST_PMAP` precisa do `g_ppu_st_pmap` no runtime, atualizado junto com
     o bitmap de reserva (`spu_coherency`, `spu_raw`). Escolha **um** caminho de store só, entre ele e o
@@ -434,11 +436,14 @@ confiável, fica o caminho atual.
 
 ### M6: tabela plana para chamadas indiretas (0–3%) [medir antes]
 
-> **Escrito em 29/11, falta medir.** No profile, `ps3_indirect_call` e a sua implementação eram ~2,2% do `runTaskMain`:
+> **Adotado em 30/11.** No profile, `ps3_indirect_call` e a sua implementação eram ~2,2% do `runTaskMain`:
 > umas quinze sondas de diagnóstico por chamada e duas faltas de cache na tabela de dispersão (3 MB). Sem diagnóstico
 > pedido, a chamada vai por um atalho com um cache de destinos por thread (`include/port_icall_cache.h`, 16 KB, com
 > geração do registro); destino nulo, desconhecido, explícito ou recursão funda seguem pelo caminho de antes.
 > `PORT_ICALL_FAST=0` desliga. `tests/test_icall_cache.sh`: 8 milhões de buscas em quatro threads iguais ao registro.
+> Cinco rodadas sem PGO, só com esta mudança: pior 5 s 51,2 → 52,3 fps, melhor em todas. Com os stores da Fase 3 e as 43
+> funções vetoriais, contra o que estava publicado: 51,6 → 53,3 fps, melhor em todas. Mais 17 funções vetoriais (60)
+> foram medidas e não adotadas: −0,4 fps contra as 43 (empate), e tirá-las do conjunto deu +0,8.
 
 Se o `ps3_indirect_call` passar de 1% do `runTaskMain`, troque a busca por uma tabela indexada por
 `(alvo − início_do_texto) >> 2`, que devolve o ponteiro da função lifted ou `NULL`.
