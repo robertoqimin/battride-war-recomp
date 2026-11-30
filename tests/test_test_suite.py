@@ -137,6 +137,50 @@ class Deciding(unittest.TestCase):
         self.assertTrue(t.frozen([1, 5, 5, 5, 5]))
         self.assertFalse(t.frozen([5, 5, 5]))
 
+    def test_what_a_dump_holds_against_the_tables(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tree, dump = Path(tmp) / 'tree', Path(tmp) / 'dump'
+            (tree / 'port/graphics').mkdir(parents=True)
+            (tree / 'src/native').mkdir(parents=True)
+            dump.mkdir()
+            (tree / 'port/graphics/rsx_engine_bridge.c').write_text('    { 0x00000000000000a1ull, "copy", "x" },\n    if (h == 0x00000000000000ffull) {}\n')
+            (tree / 'src/native/rsx_native_programs.inc').write_text('    { 0x00000000000000a2ull, "scene",\n')
+            (tree / 'src/native/rsx_native_vertex_programs.inc').write_text('    { 0x00000000000000b1ull, "vp",\n')
+            for i, (fp, vp) in enumerate((('a1', 'b1'), ('a2', 'b1'), ('a3', 'b2'), ('ff', '0'))):
+                (dump / ('pipe%d.fp.txt' % i)).write_text('location 0\nfp %s\nvp %s\n' % (fp.rjust(16, '0'), vp.rjust(16, '0')))
+            r = t.shaders_result(dump, tree)
+            self.assertEqual(r['verdict'], 'ok')
+            self.assertEqual(r['programs'], [4, 2])
+            self.assertEqual(r['new'], [['00000000000000a3', '00000000000000ff'], ['00000000000000b2']])
+            self.assertEqual(t.shaders_result(dump, tree, 'window closed')['verdict'], 'redo (window closed)')
+            self.assertEqual(t.shaders_result(Path(tmp) / 'none', tree)['verdict'], 'nothing dumped')
+            results = {'shaders': {'n mission 1': dict(r, stage='STG04')}}
+            self.assertEqual(t.missing_programs(results)['vp 00000000000000b2'], ['n mission 1 (STG04)'])
+            text = t.report(results)
+            self.assertIn('Everything passed', text)
+            self.assertIn('| 00000000000000a3 | n mission 1 (STG04) |', text)
+
+    def test_native_counts(self):
+        line = '[native-shaders] 20000 draws: vertex %d native; pixel %d native, %d by translation%s\n'
+        good = '[native-shaders] on: 52 programs\n' + line % (20000, 20000, 0, '')
+        self.assertEqual(t.native_result(good * 2)['verdict'], 'ok')
+        self.assertEqual(t.native_result(good * 2)['draws'], 40000)
+        some = t.native_result(good + line % (19990, 19995, 5, ' (00000000000000a3 4; 00000000000000a4 1)') * 2)
+        self.assertEqual(some['verdict'], 'partly translated')
+        self.assertEqual((some['translated'], some['vertex_translated']), (10, 20))
+        self.assertEqual(some['programs'], {'00000000000000a3': 8, '00000000000000a4': 2})
+        self.assertEqual(t.native_result('')['verdict'], 'nothing counted')
+        self.assertEqual(t.native_result(good, 'crashed')['verdict'], 'CRASHED')
+        self.assertEqual(t.native_result(good + "[native-draw] the shader for 'x' did not build:")['verdict'], 'SHADER FAILED TO BUILD')
+        self.assertIn('native: x mission 1: partly translated', t.report({'native': {'x mission 1': dict(some, stage='STG04')}}))
+
+    def test_what_each_mission_sets(self):
+        d = Path('/out/m1')
+        self.assertEqual(t.mission_env('stages', d), ['PORT_PPU_NATIVE=check'])
+        self.assertIn('RSX_ENGINE_SHADER_DUMP=/out/m1/dump', t.mission_env('shaders', d))
+        self.assertIn('PORT_NATIVE_SHADERS=0', t.mission_env('shaders', d))
+        self.assertIn('PORT_NATIVE_SHADERS=1', t.mission_env('native', d))
+
     def test_refuses_beside_another_game_or_build(self):
         with mock.patch.object(t, 'busy_with', return_value='ninja (pid 1)'), mock.patch.object(t.time, 'sleep'):
             with self.assertRaises(t.Stop):

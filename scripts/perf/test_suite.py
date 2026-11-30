@@ -6,10 +6,15 @@
             native and rewritten code against the lifted code, live
   stages    Free Mission entries in checking mode, one boot each: needs a save
             with Free Mission open (--save; it is copied, never written)
+  shaders   the same missions, each writing the game's shaders to its own dump/
+            folder (for scripts/shaders/make_tables.py), and which programs the
+            native tables of the checkout do not have
+  native    the same missions drawn by the native passes and shaders, and how
+            many draws still went by translation
   ab        builds against each other: interleaved fights, and a verdict for
             each variant against the one before it
 
-usage: test_suite.py --out <folder> [--parts offline,fight,stages,ab]
+usage: test_suite.py --out <folder> [--parts offline,fight,stages,shaders,native,ab]
          [--tree <checkout> ...] [--save <savedata folder>] [--missions 1-12]
          [--variant name=<executable>[,ENV=VALUE...] ...] [--rounds 5]
 
@@ -176,6 +181,68 @@ def ready():
         raise Stop('%s is running: wait for it, or stop it' % other)
     if free_mb() < MIN_FREE_MB:
         raise Stop('only %d MB of memory free' % free_mb())
+
+
+def dumped_programs(folder):
+    """(fragment, vertex) hashes of the guest programs in a shader dump."""
+    frag, vert = set(), set()
+    for f in sorted(Path(folder).glob('pipe*.fp.txt')):
+        text = f.read_text(errors='replace')
+        for out, name in ((frag, 'fp'), (vert, 'vp')):
+            m = re.search(r'^%s ([0-9a-f]{16})$' % name, text, re.M)
+            if m and m.group(1) != '0' * 16:
+                out.add(m.group(1))
+    return frag, vert
+
+
+def table_programs(tree):
+    """(fragment, vertex) hashes the checkout draws natively: the hand-written
+    programs and the local tables (src/native/)."""
+    def of(path):
+        try:
+            return set(re.findall(r'^\s*\{ 0x([0-9a-f]{16})ull, "', path.read_text(), re.M))
+        except OSError:
+            return set()
+    return (of(tree / 'port/graphics/rsx_engine_bridge.c') | of(tree / 'src/native/rsx_native_programs.inc'),
+            of(tree / 'src/native/rsx_native_vertex_programs.inc'))
+
+
+def shaders_result(folder, tree, ended='ok'):
+    frag, vert = dumped_programs(folder)
+    have_f, have_v = table_programs(tree)
+    new_f, new_v = sorted(frag - have_f), sorted(vert - have_v)
+    verdict = 'CRASHED' if ended == 'crashed' else 'redo (%s)' % ended if ended != 'ok' else 'ok' if frag else 'nothing dumped'
+    return {'verdict': verdict, 'ended': ended, 'counts': {}, 'programs': [len(frag), len(vert)], 'new': [new_f, new_v],
+            'detail': '%d pixel and %d vertex programs, %d and %d not in the tables' % (len(frag), len(vert), len(new_f), len(new_v))}
+
+
+NATIVE_LINE = re.compile(r'\[native-shaders\] (\d+) draws: vertex (\d+) native; pixel (\d+) native, (\d+) by translation(?: \(([^)]*)\))?')
+
+
+def native_result(log, ended='ok'):
+    """What PORT_NATIVE_DEBUG counted over the whole run."""
+    draws = vertex = pixel = translated = 0
+    programs = {}
+    for m in NATIVE_LINE.finditer(log):
+        draws += int(m.group(1)); vertex += int(m.group(2)); pixel += int(m.group(3)); translated += int(m.group(4))
+        for item in (m.group(5) or '').split(';'):
+            if item.strip():
+                h, n = item.split()
+                programs[h] = programs.get(h, 0) + int(n)
+    failed = log.count('did not build')
+    if failed:
+        verdict = 'SHADER FAILED TO BUILD'
+    elif ended == 'crashed':
+        verdict = 'CRASHED'
+    elif ended != 'ok':
+        verdict = 'redo (%s)' % ended
+    elif not draws:
+        verdict = 'nothing counted'
+    else:
+        verdict = 'ok' if not translated and vertex == draws else 'partly translated'
+    return {'verdict': verdict, 'ended': ended, 'counts': {}, 'draws': draws, 'translated': translated,
+            'vertex_translated': draws - vertex, 'programs': programs,
+            'detail': '%s draws; by translation: pixel %s, vertex %s' % tuple(format(x, ',') for x in (draws, translated, draws - vertex))}
 
 
 def base_env():
@@ -393,7 +460,24 @@ def play_mission(g, index, seconds, detector=None):
     g.move(128, 128)
 
 
-def run_stages(trees, out, save, missions, seconds, tutorial, say):
+def mission_env(part, d):
+    """The variables of a mission, by what is looked at."""
+    if part == 'shaders':
+        return ['PORT_NATIVE_SHADERS=0', 'RSX_ENGINE_SHADER_DUMP=%s' % (d / 'dump')]
+    if part == 'native':        # PORT_NATIVE_DEBUG=0: the counts, without the solid colour
+        return ['PORT_NATIVE_PASS=hud', 'PORT_NATIVE_3D=draw', 'PORT_NATIVE_SHADERS=1', 'PORT_NATIVE_DEBUG=0']
+    return ['PORT_PPU_NATIVE=check']
+
+
+def mission_result(part, tree, d, log, ended):
+    if part == 'shaders':
+        return shaders_result(d / 'dump', tree, ended)
+    if part == 'native':
+        return native_result(log, ended)
+    return check_result(log, ended)
+
+
+def run_missions(part, trees, out, save, missions, seconds, tutorial, say):
     results = {}
     detector = TutorialDetector(tutorial) if tutorial.exists() else None
     for tree in trees:
@@ -404,11 +488,16 @@ def run_stages(trees, out, save, missions, seconds, tutorial, say):
             old = d / 'drive/game.log'
             if done.exists() and not (old.exists() and paused_share(old.read_text(errors='replace')) > 0.4):
                 results[key] = json.loads(done.read_text())
-                say('stages %s: %s (kept)' % (key, results[key]['verdict']))
+                say('%s %s: %s (kept)' % (part, key, results[key]['verdict']))
                 continue
             ready()
             d.mkdir(parents=True, exist_ok=True)
-            g = Driver(tree, d, save, ['PORT_PPU_NATIVE=check'])
+            if part == 'shaders':
+                # this boot's only: the names are pipeline numbers
+                (d / 'dump').mkdir(exist_ok=True)
+                for f in (d / 'dump').glob('pipe*'):
+                    f.unlink()
+            g = Driver(tree, d, save, mission_env(part, d))
             try:
                 g.start()
                 play_mission(g, i, seconds, detector)
@@ -416,13 +505,14 @@ def run_stages(trees, out, save, missions, seconds, tutorial, say):
             finally:
                 g.stop()
             log = g.log()
-            r = check_result(log, how_it_ended(log, alive))
+            r = mission_result(part, tree, d, log, how_it_ended(log, alive))
             r['stage'] = (stages_of(log) or ['?'])[0]
-            if r['verdict'] == 'ok' and r['stage'] == '?':
+            fine = r['verdict'] in ('ok', 'partly translated')
+            if fine and r['stage'] == '?':
                 r['verdict'] = 'redo (no stage reached)'
             r['paused'] = round(paused_share(log), 2)
             r['start_presses'] = g.unpauses
-            if r['verdict'] == 'ok' and r['paused'] > 0.4:
+            if fine and r['paused'] > 0.4:
                 r['verdict'] = 'redo (paused)'
             shot = d / 'drive/fight.png'
             if shot.exists():
@@ -431,8 +521,24 @@ def run_stages(trees, out, save, missions, seconds, tutorial, say):
             done.unlink(missing_ok=True)
             if not r['verdict'].startswith('redo'):
                 done.write_text(json.dumps(r, indent=1))
-            say('stages %s (%s): %s' % (key, r['stage'], r['verdict']))
+            say('%s %s (%s): %s%s' % (part, key, r['stage'], r['verdict'], ', ' + r['detail'] if 'detail' in r else ''))
     return results
+
+
+def run_stages(*args):
+    return run_missions('stages', *args)
+
+
+def missing_programs(results):
+    """{hash: [runs]} of the programs no table has (shaders) or that went by
+    translation (native), over every run."""
+    out = {}
+    for part in ('shaders', 'native'):
+        for key, r in results.get(part, {}).items():
+            found = r['new'][0] + ['vp ' + h for h in r['new'][1]] if part == 'shaders' else r.get('programs', {})
+            for h in found:
+                out.setdefault(h, set()).add('%s (%s)' % (key, r.get('stage', '?')))
+    return {h: sorted(v) for h, v in sorted(out.items())}
 
 
 def round_order(variants, i):
@@ -484,15 +590,21 @@ def report(results):
             if v['verdict'] == 'FAILED':
                 bad.append('offline: %s failed (%s)' % (k, v['last']))
         out.append('')
-    for part, title in (('fight', 'Fight in checking mode'), ('stages', 'Other stages in checking mode')):
+    for part, title in (('fight', 'Fight in checking mode'), ('stages', 'Other stages in checking mode'),
+                        ('shaders', 'Shader dumps'), ('native', 'Native passes and shaders')):
         if part not in results:
             continue
         out += ['## ' + title, '', '| Run | Stage | Result | Checked |', '|---|---|---|---|']
         for k, v in results[part].items():
             checked = ', '.join('%s %s' % (n, format(c[0], ',')) for n, c in v['counts'].items())
-            out.append('| %s | %s | %s | %s |' % (k, v.get('stage', 'STG02'), v['verdict'], checked or '-'))
+            out.append('| %s | %s | %s | %s |' % (k, v.get('stage', 'STG02'), v['verdict'], v.get('detail') or checked or '-'))
             if v['verdict'] != 'ok':
                 bad.append('%s: %s: %s' % (part, k, v['verdict']))
+        out.append('')
+    missing = missing_programs(results)
+    if missing:
+        out += ['## Programs without a native shader', '', '| Program | Seen in |', '|---|---|']
+        out += ['| %s | %s |' % (h, ', '.join(v[:4]) + (' and %d more' % (len(v) - 4) if len(v) > 4 else '')) for h, v in missing.items()]
         out.append('')
     if 'ab' in results:
         out += ['## A/B', '', '| Variant | Worst 5 s (fps) | Runs | Average fps | p99 ms | Busy ms at 650 draws | Against | Verdict |',
@@ -542,12 +654,13 @@ def main():
     ap.add_argument('--tutorial-ref', type=Path, default=ROOT / 'analysis/bench/tutorial_start.ppm')
     args = ap.parse_args()
     parts = args.parts.split(',')
-    if set(parts) - {'offline', 'fight', 'stages', 'ab'}:
+    if set(parts) - {'offline', 'fight', 'stages', 'shaders', 'native', 'ab'}:
         ap.error('unknown part in --parts')
     trees = [t.resolve() for t in args.tree or [ROOT]]
-    if 'stages' in parts and not (args.save and (args.save / 'SAVEDATA.DAT').is_file()):
-        ap.error('stages needs --save <folder with SAVEDATA.DAT>')
-    if 'stages' in parts and args.save.name != SAVE_ID:
+    missions = bool({'stages', 'shaders', 'native'} & set(parts))
+    if missions and not (args.save and (args.save / 'SAVEDATA.DAT').is_file()):
+        ap.error('stages, shaders and native need --save <folder with SAVEDATA.DAT>')
+    if missions and args.save.name != SAVE_ID:
         ap.error('--save: the folder must be named ' + SAVE_ID)
     if 'ab' in parts and len(args.variant) < 2:
         ap.error('ab needs at least two --variant')
@@ -571,8 +684,8 @@ def main():
                 results[part] = run_offline(trees, out / part, say)
             elif part == 'fight':
                 results[part] = run_fight(trees, out / part, args.fight_seconds, args.tutorial_ref, say)
-            elif part == 'stages':
-                results[part] = run_stages(trees, out / part, args.save.resolve(), args.missions, args.stage_seconds, args.tutorial_ref, say)
+            elif part in ('stages', 'shaders', 'native'):
+                results[part] = run_missions(part, trees, out / part, args.save.resolve(), args.missions, args.stage_seconds, args.tutorial_ref, say)
             else:
                 results[part] = run_ab(args.variant, out / part, args.rounds, args.ab_seconds, args.tutorial_ref, say)
             write()
