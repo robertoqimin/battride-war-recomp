@@ -1464,6 +1464,8 @@ a parte mais longa e de maior risco, e quase não muda o fps (a thread de render
 > (`dcca0b5015fdf024`, missão 10 normal), ainda sem coleta.
 > Fps com as tabelas 90 e 38 contra a tradução (STG02, normal): empate, 52,6 contra 52,7 no pior trecho de 5 s.
 > Decisão (01/12): manter os shaders nativos, desligados por padrão.
+> Com a contagem por programa, os dois últimos (`459b…` e `528d…`) foram vistos em uso nativo nas duas edições.
+> Novo na missão 10 normal: `586e8a695d415d87`, ainda sem coleta.
 
 ### N4 (pontual): sair do modelo de máquina do PS3
 

@@ -528,7 +528,21 @@ Com `PORT_NATIVE_DEBUG`, o log diz também, a cada 20.000 desenhos, quantos usar
 (`pixel by program`, `vertex by program`) e, na hora, o primeiro desenho de cada um (`first draw`): os desenhos depois
 do último bloco de 20.000 nunca entram na contagem, e um programa raro podia sumir aí. O `test_suite.py` soma tudo na
 tabela "Native programs drawn" do relatório, dos menos usados para os mais usados. Testes sem jogo passam nas duas
-edições; ainda não foi usada numa partida.
+edições.
+
+Primeira partida com a contagem (missões 3 e 10, 200 s de luta, 12,3 milhões de desenhos):
+
+| Edição | Missão | `459b7959ae789c49` (pixel) | `528d62339af551cc` (vértice) | Pela tradução |
+|---|---|---|---|---|
+| Normal | 3 | 81 desenhos nativos | - | 0 |
+| Premium | 3 | 175 desenhos nativos | - | 0 |
+| Normal | 10 | - | 52 desenhos nativos | 126 de pixel e 126 de vértice |
+| Premium | 10 | - | 125 desenhos nativos | 0 |
+
+**Os dois programas são desenhados pelos shaders nativos nas duas edições**, e nenhum falhou ao compilar. Os 126 são
+de um programa de pixel novo, `586e8a695d415d87`, e de um ou mais vertex programs cujo hash o log não registra;
+pixel e vértice vieram no mesmo bloco de 20.000. Como o `dcca0b5015fdf024`, só apareceu em uma partida. Em programas
+raros a missão 10 muda de uma partida para outra.
 
 ## Próximos passos
 
@@ -540,6 +554,6 @@ edições; ainda não foi usada numa partida.
 4. Ligar a opção `PORT_NATIVE_PASS` no build por padrão, com o passe ainda escolhido em tempo de execução, depois de
    cobrir mais telas (galeria, loja, briefing) e o HUD de mais fases.
 5. Cena 3D: desenhar os lotes direto no backend, sem passar pelos métodos RSX (vértices pelo registro, como no 2D).
-6. Coletar o `dcca0b5015fdf024` (missão 10, luta longa) e passar ao `make_tables.py` dumps das outras telas
+6. Coletar o `dcca0b5015fdf024` e o `586e8a695d415d87` (missão 10, luta longa, normal) e passar ao `make_tables.py` dumps das outras telas
    (`PORT_NATIVE_DEBUG` lista os programas que ainda caem na tradução).
 7. Dar nomes e comentários aos materiais mais usados (o corpo transcrito é exato, mas os valores se chamam `vN`).
