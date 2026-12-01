@@ -85,6 +85,18 @@ class Fp2NativeTests(unittest.TestCase):
         self.assertNotIn('r[', text)
         self.assertNotIn('fp_constants', text)
 
+    def test_separate_textures_of_a_pipeline_with_a_cube_unit(self):
+        lines = self.body()[0]
+        self.path.write_text(PROGRAM.replace('rsx_tex[0].', 'rsx_tex0.'))
+        self.assertEqual(self.body()[0], lines)
+        self.assertEqual(fpcheck.check(str(self.path), '\n'.join(lines), 100, report=None), 0)
+
+    def test_a_fetch_from_a_cube_is_refused(self):
+        self.path.write_text(PROGRAM.replace('rsx_tex[0].Sample(rsx_samp[0], ((input.tc0).xyzw).xy)',
+                                             'rsx_tex0.Sample(rsx_samp[0], ((input.tc0).xyzw).xyz)'))
+        with self.assertRaises(SyntaxError):
+            self.body()
+
     def test_the_checker_catches_a_change(self):
         lines = self.body()[0]
         text = '\n'.join(lines).replace('C[3]', 'C[4]', 1)

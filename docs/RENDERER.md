@@ -389,6 +389,26 @@ Resultado, GPU integrada, rota logos → luta: **todos os desenhos com vertex e 
 tradução**, nas duas edições (920 mil desenhos na normal, 940 mil na Premium). Imagem igual. Sem as tabelas, o mesmo
 build roda tudo pela tradução.
 
+## As 12 missões nas tabelas (30/11)
+
+`scripts/perf/test_suite.py shaders` rodou as 12 missões nas duas edições com o dump ligado (24 dumps, nenhuma missão
+para refazer). Fora das tabelas da rota apareceram **49 programas de fragmento e 16 vertex programs**: de 4 a 17 e de 1
+a 8 por missão. Com os dumps antigos e os novos juntos, as tabelas têm **83 programas de fragmento e 37 vertex
+programs** (eram 40 e 22). Nenhum dos anteriores saiu nem mudou de corpo.
+
+**Cena com mapa cúbico.** Na primeira geração, 51 programas não foram transcritos, 18 deles já cobertos. Quando uma
+unidade tem um cubo, a tradução declara cada textura separada (`rsx_texN`, não `rsx_tex[N]`), e o `fp2native.py` só
+conhecia a segunda grafia. São 1200 pipelines dos dumps novos, sempre com o cubo na unidade 8. Agora o transcritor e o
+conferidor leem as duas (`read_translation`).
+
+Continuam pela tradução:
+
+- Fragmento, 6 programas que leem o cubo: `0901213bda0d9e6b`, `26ff82bbed6acb13`, `3b813f4166b72c74`,
+  `97093a0cc6a24e9f`, `cad77d3410cdcaec`, `f9a3f9dd62c014c1`. O modelo nativo não tem busca em cubo.
+- Vértice, 1 programa com registrador de condição: `528d62339af551cc`.
+
+A cobertura dentro do jogo com as tabelas novas (`test_suite.py native`) ainda não foi medida.
+
 ## Custo das etapas 3D, medido de novo (28/11)
 
 As primeiras medições das três etapas 3D não valiam. As variáveis foram passadas ao `bench_combat.py` como um
@@ -425,6 +445,7 @@ shaders para o lado nativo não custou nada mensurável, e também não ganhou n
 4. Ligar a opção `PORT_NATIVE_PASS` no build por padrão, com o passe ainda escolhido em tempo de execução, depois de
    cobrir mais telas (galeria, loja, briefing) e o HUD de mais fases.
 5. Cena 3D: desenhar os lotes direto no backend, sem passar pelos métodos RSX (vértices pelo registro, como no 2D).
-6. Cobrir outras fases e telas: dumps novos passados ao `make_tables.py` (`PORT_NATIVE_DEBUG` lista os programas que
+6. Medir a cobertura das 12 missões com as tabelas novas, acrescentar a busca em cubo e o registrador de condição dos
+   vertex programs, e passar ao `make_tables.py` dumps das outras telas (`PORT_NATIVE_DEBUG` lista os programas que
    ainda caem na tradução).
 7. Dar nomes e comentários aos materiais mais usados (o corpo transcrito é exato, mas os valores se chamam `vN`).

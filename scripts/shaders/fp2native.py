@@ -183,10 +183,17 @@ def width(n):
         return max(width(a) for a in n[2])
     raise ValueError(k)
 
+def read_translation(path):
+    """The translation's text. A pipeline with a cube unit declares every
+    texture by itself (rsx_texN); spell its fetches as the others do, the
+    unit of a texture array. A fetch from the cube itself (an xyz
+    coordinate) is a form the template does not have, and is refused."""
+    return re.sub(r'\brsx_tex(\d+)\.', r'rsx_tex[\1].', open(path).read())
+
 # ---- the program --------------------------------------------------------------
 
 def parse_program(path):
-    src = open(path).read()
+    src = read_translation(path)
     vertex = ' main(VSInput' in src
     body = src[src.index(' main(VSInput' if vertex else ' main(PSInput'):]
     lines = [l.strip() for l in body.split('\n')]

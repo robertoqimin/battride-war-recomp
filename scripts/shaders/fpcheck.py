@@ -9,7 +9,7 @@ unit compares the reference against it), the same for both sides.
 usage: fpcheck.py pipeN.ps.hlsl body.txt [trials]  (exit 1 when any differ)"""
 import math, random, re, sys
 sys.path.insert(0, __import__('os').path.dirname(__file__))
-from fp2native import P, COMP
+from fp2native import P, COMP, read_translation
 
 class RegName:
     def get(self, k, d=None): return ('R',) + k
@@ -198,7 +198,7 @@ class Machine:
         raise ValueError(k)
 
 def run_translation(path, m):
-    src = open(path).read()
+    src = read_translation(path)
     vertex = ' main(VSInput' in src
     body = src[src.index(' main(VSInput' if vertex else ' main(PSInput'):]
     lines = [l.strip() for l in body.split('\n')]

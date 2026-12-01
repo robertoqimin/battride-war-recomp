@@ -1451,6 +1451,11 @@ a parte mais longa e de maior risco, e quase não muda o fps (a thread de render
 > marcadores contam no `[fstat]`, tutorial reconhecido por captura de tela). Quatro medições por configuração: só 2D
 > 51,9 fps, com 3D pelo registro 51,7, com shaders nativos 51,6. Empate dentro da variação (±3,5).
 
+> **Tabelas das 12 missões, 30/11.** Dumps das 12 missões nas duas edições: 49 programas de fragmento e 16 vertex
+> programs fora das tabelas. O transcritor aprendeu a grafia das cenas com mapa cúbico, e as tabelas locais passaram a
+> 83 e 37 programas (43 dos 49 e 15 dos 16). Faltam 6 que leem o cubo e 1 vertex program com registrador de condição.
+> Falta medir a cobertura dentro do jogo. Detalhes em `docs/RENDERER.md`.
+
 ### N4 (pontual): sair do modelo de máquina do PS3
 
 Não como meta. Só as funções mais quentes que o perfil apontar, reescritas à mão com estruturas do host e conversão
