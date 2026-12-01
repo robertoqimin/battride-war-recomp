@@ -561,8 +561,12 @@ Primeira coleta assim, três partidas da missão 10 normal (200 s de luta cada):
 | 3 | 45 de pixel | `dcca0b5015fdf024`, de novo |
 
 Os três transcrevem e passam no conferidor, e estão nas tabelas: **92 programas de fragmento e 39 vertex programs**,
-sem mudança nos 90 e 38 anteriores. As duas edições foram recompiladas e os testes sem jogo passam. Falta vê-los
-desenhados pelos shaders nativos no jogo.
+sem mudança nos 90 e 38 anteriores. As duas edições foram recompiladas e os testes sem jogo passam.
+
+Conferência com essas tabelas (missão 10, 200 s de luta, uma partida por edição): 0 desenhos pela tradução em 2,56
+milhões (normal) e 2,66 milhões (Premium), e nada novo coletado. O `dcca0b5015fdf024` foi desenhado pelo shader nativo
+na Premium (262 desenhos). O `586e8a695d415d87` e o vértice `5fbb7804405da3e3` não apareceram em nenhuma das duas:
+ainda não foram vistos em uso nativo. Nenhum shader falhou ao compilar.
 
 ## Próximos passos
 
@@ -574,6 +578,6 @@ desenhados pelos shaders nativos no jogo.
 4. Ligar a opção `PORT_NATIVE_PASS` no build por padrão, com o passe ainda escolhido em tempo de execução, depois de
    cobrir mais telas (galeria, loja, briefing) e o HUD de mais fases.
 5. Cena 3D: desenhar os lotes direto no backend, sem passar pelos métodos RSX (vértices pelo registro, como no 2D).
-6. Ver no jogo o `dcca0b5015fdf024`, o `586e8a695d415d87` e o vértice `5fbb7804405da3e3` (missão 10) e passar ao `make_tables.py` dumps das outras telas
+6. Ver no jogo o `586e8a695d415d87` e o vértice `5fbb7804405da3e3` (missão 10) e passar ao `make_tables.py` dumps das outras telas
    (`PORT_NATIVE_DEBUG` lista os programas que ainda caem na tradução).
 7. Dar nomes e comentários aos materiais mais usados (o corpo transcrito é exato, mas os valores se chamam `vN`).
