@@ -1459,6 +1459,8 @@ a parte mais longa e de maior risco, e quase não muda o fps (a thread de render
 >
 > **Busca em mapa cúbico, 01/12.** Os shaders nativos leem o cubo; os 6 programas entraram nas tabelas (89 e 37).
 > No jogo, nas 5 missões que usam o cubo: 41 desenhos pela tradução na normal (outro programa, missão 3) e 0 na Premium.
+> Os dois programas que faltavam (`459b7959ae789c49` e o vertex program da missão 10) também entraram: 90 e 38, todos
+> os dos dumps. Falta vê-los no jogo.
 
 ### N4 (pontual): sair do modelo de máquina do PS3
 

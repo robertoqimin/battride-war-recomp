@@ -443,6 +443,19 @@ compilação. O programa listado é o `459b7959ae789c49`, que não está nas tab
 normal parou no menu de golpes e foi refeita. Nas capturas não se vê defeito (momentos diferentes da luta, não é
 comparação pixel a pixel).
 
+## Os dois programas que faltavam (01/12)
+
+- **`528d62339af551cc`, vértice, missão 10.** O transcritor lê o registrador de condição dos vertex programs
+  (`cc[n]`, e a gravação sob condição). A condição dele é uma igualdade, que entradas aleatórias quase nunca atingem:
+  o `fpcheck.py` agora faz também rodadas com as constantes zeradas, que passam pelo outro lado.
+- **`459b7959ae789c49`, fragmento, missão 3.** Só aparece no fim de algumas lutas. Veio de uma coleta da missão 3 com
+  200 s de luta (`--stage-seconds 200`).
+
+O transcritor e o conferidor liam só a primeira gravação de cada bloco. Nenhum bloco dos dumps grava duas vezes, mas
+agora os dois leem todas e recusam o que não entendem (`stores`). As tabelas têm **90 programas de fragmento e 38 vertex
+programs**: todos os programas dos dumps, sem mudança nos anteriores. O teste de compilação inclui os vertex
+programs. Testes sem jogo passam nas duas edições. Falta ver os dois no jogo.
+
 ## Custo das etapas 3D, medido de novo (28/11)
 
 As primeiras medições das três etapas 3D não valiam. As variáveis foram passadas ao `bench_combat.py` como um
@@ -479,6 +492,6 @@ shaders para o lado nativo não custou nada mensurável, e também não ganhou n
 4. Ligar a opção `PORT_NATIVE_PASS` no build por padrão, com o passe ainda escolhido em tempo de execução, depois de
    cobrir mais telas (galeria, loja, briefing) e o HUD de mais fases.
 5. Cena 3D: desenhar os lotes direto no backend, sem passar pelos métodos RSX (vértices pelo registro, como no 2D).
-6. Acrescentar o registrador de condição dos vertex programs, pegar o `459b7959ae789c49` num dump da missão 3, e passar ao `make_tables.py` dumps das outras telas (`PORT_NATIVE_DEBUG` lista os programas que
+6. Conferir os dois últimos programas no jogo (missões 3 e 10) e passar ao `make_tables.py` dumps das outras telas (`PORT_NATIVE_DEBUG` lista os programas que
    ainda caem na tradução).
 7. Dar nomes e comentários aos materiais mais usados (o corpo transcrito é exato, mas os valores se chamam `vN`).
