@@ -580,8 +580,9 @@ escolha de personagem, preparação ("briefing": técnicas, habilidades), abertu
 | Premium | 3.820.000 | 1.475 de pixel | `71a5e7b42d26b5bd` |
 
 Até a entrada na Rider Road nada foi coletado: os menus, a galeria, a loja e a preparação já usam só programas das
-tabelas. O `71a5e7b42d26b5bd` apareceu na missão da Rider Road (normal e Premium), transcreve e passa no conferidor;
-falta pôr nas tabelas. Os 28 desenhos a mais na soma da Premium vêm de uma linha do log cortada por outra thread.
+tabelas. O `71a5e7b42d26b5bd` apareceu na missão da Rider Road (normal e Premium), transcreve e passa no conferidor.
+Já está nas tabelas: **93 programas de fragmento e 39 vertex programs**, sem mudança nos anteriores; as duas edições
+foram recompiladas e os testes sem jogo passam. Falta vê-lo desenhado pelo shader nativo. Os 28 desenhos a mais na soma da Premium vêm de uma linha do log cortada por outra thread.
 
 Esta visita não cobre tudo: só uma missão da Rider Road, uma da Crônica e parte das listas da loja e das figuras.
 
@@ -595,6 +596,6 @@ Esta visita não cobre tudo: só uma missão da Rider Road, uma da Crônica e pa
 4. Ligar a opção `PORT_NATIVE_PASS` no build por padrão, com o passe ainda escolhido em tempo de execução, depois de
    cobrir mais telas (galeria, loja, briefing) e o HUD de mais fases.
 5. Cena 3D: desenhar os lotes direto no backend, sem passar pelos métodos RSX (vértices pelo registro, como no 2D).
-6. Pôr o `71a5e7b42d26b5bd` (Rider Road) nas tabelas e ver no jogo o `586e8a695d415d87` e o vértice `5fbb7804405da3e3` (missão 10) e passar ao `make_tables.py` dumps das outras telas
+6. Ver no jogo o `71a5e7b42d26b5bd` (Rider Road), o `586e8a695d415d87` e o vértice `5fbb7804405da3e3` (missão 10) e passar ao `make_tables.py` dumps das outras telas
    (`PORT_NATIVE_DEBUG` lista os programas que ainda caem na tradução).
 7. Dar nomes e comentários aos materiais mais usados (o corpo transcrito é exato, mas os valores se chamam `vN`).
