@@ -219,6 +219,21 @@ def shaders_result(folder, tree, ended='ok'):
 NATIVE_LINE = re.compile(r'\[native-shaders\] (\d+) draws: vertex (\d+) native; pixel (\d+) native, (\d+) by translation(?: \(([^)]*)\))?')
 
 
+NATIVE_PROGRAMS = re.compile(r'\[native-shaders\] (pixel|vertex) by program: ([0-9a-f; ]+)')
+NATIVE_FIRST = re.compile(r'\[native-shaders\] first draw: (pixel|vertex) ([0-9a-f]{16})')
+
+
+def native_used(log):
+    """Draws of each native program. 0: drawn, but only after the last count."""
+    used = {'pixel': {}, 'vertex': {}}
+    for m in NATIVE_FIRST.finditer(log):
+        used[m.group(1)].setdefault(m.group(2), 0)
+    for m in NATIVE_PROGRAMS.finditer(log):
+        for h, n in re.findall(r'\b([0-9a-f]{16}) (\d+)', m.group(2)):
+            used[m.group(1)][h] = used[m.group(1)].get(h, 0) + int(n)
+    return used
+
+
 def native_result(log, ended='ok'):
     """What PORT_NATIVE_DEBUG counted over the whole run."""
     draws = vertex = pixel = translated = 0
@@ -240,7 +255,7 @@ def native_result(log, ended='ok'):
     else:
         verdict = 'ok' if not translated and vertex == draws else 'partly translated'
     return {'verdict': verdict, 'ended': ended, 'counts': {}, 'draws': draws, 'translated': translated,
-            'vertex_translated': draws - vertex, 'programs': programs,
+            'vertex_translated': draws - vertex, 'programs': programs, 'used': native_used(log),
             'detail': '%s draws; by translation: pixel %s, vertex %s' % tuple(format(x, ',') for x in (draws, translated, draws - vertex))}
 
 
@@ -579,6 +594,17 @@ def run_ab(variants, out, rounds, seconds, tutorial, say):
 
 # ---- report ----------------------------------------------------------------
 
+def used_programs(results):
+    """[((kind, hash), (draws, runs))] of the native part, fewest draws first."""
+    total = {}
+    for r in results.get('native', {}).values():
+        for kind, programs in r.get('used', {}).items():
+            for h, n in programs.items():
+                draws, runs = total.get((kind, h), (0, 0))
+                total[kind, h] = (draws + n, runs + 1)
+    return sorted(total.items(), key=lambda x: (x[1][0], x[0]))
+
+
 def report(results):
     out = ['# Test report', '']
     bad = []
@@ -604,6 +630,12 @@ def report(results):
     if missing:
         out += ['## Programs without a native shader', '', '| Program | Seen in |', '|---|---|']
         out += ['| %s | %s |' % (h, ', '.join(v[:4]) + (' and %d more' % (len(v) - 4) if len(v) > 4 else '')) for h, v in missing.items()]
+        out.append('')
+    used = used_programs(results)
+    if used:
+        out += ['## Native programs drawn', '', 'Fewest draws first. 0: drawn only after the last count of a run.', '',
+                '| Program | Draws | Runs |', '|---|---|---|']
+        out += ['| %s %s | %s | %d |' % (kind, h, format(n, ','), runs) for (kind, h), (n, runs) in used]
         out.append('')
     if 'ab' in results:
         out += ['## A/B', '', '| Variant | Worst 5 s (fps) | Runs | Average fps | p99 ms | Busy ms at 650 draws | Against | Verdict |',

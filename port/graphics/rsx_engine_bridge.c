@@ -2126,16 +2126,47 @@ static int eng_native_vs(char* out, size_t cap, const eng_native_vertex_program*
 /* The last pipeline eng_pipeline_get returned: 1 + its native program, or 0. */
 static u16 s_last_native, s_last_native_vs;
 
+/* " <hash> <draws>;" for every native program drawn, in one message: a line
+ * printed in pieces gets other threads' messages inside it. */
+static void eng_native_list(const char* what, const u32* counts, u32 n, int vertex)
+{
+    static char text[8192];
+    size_t len = 0;
+    text[0] = 0;
+    for (u32 i = 0; i < n && len + 40u < sizeof text; i++) {
+        if (!counts[i]) continue;
+        const u64 h = vertex ? kEngNativeVertexPrograms[i].vp_hash : kEngNativePrograms[i].fp_hash;
+        len += (size_t)snprintf(text + len, sizeof text - len, "%s%016llx %u", len ? "; " : "",
+                                (unsigned long long)h, counts[i]);
+    }
+    if (len) fprintf(stderr, "[native-shaders] %s by program: %s\n", what, text);
+}
+
 /* PORT_NATIVE_DEBUG (any value): every 20000 draws of the engine, how many
- * drew with each native program and which programs went by translation. */
+ * drew with each native program and which programs went by translation; and
+ * the first draw of each native program at once, since the draws after the
+ * last whole 20000 are never reported. */
 static void eng_native_shader_stats(u64 fp_hash)
 {
     static int on = -1;
     if (on < 0) on = getenv("PORT_NATIVE_DEBUG") != NULL && eng_native_shaders_on();
     if (!on || !fp_hash) return;
-    static u32 by_program[ENG_NATIVE_PROGRAMS + 1], draws, vs_native;
+    static u32 by_program[ENG_NATIVE_PROGRAMS + 1], by_vertex[ENG_NATIVE_VERTEX_PROGRAMS + 1], draws, vs_native;
+    static unsigned char seen[ENG_NATIVE_PROGRAMS + 1], seen_vs[ENG_NATIVE_VERTEX_PROGRAMS + 1];
     static u64 tr_hash[48];
-    if (s_last_native_vs) vs_native++;
+    if (s_last_native_vs) {
+        const u32 v = s_last_native_vs - 1u;
+        vs_native++;
+        by_vertex[v]++;
+        if (!seen_vs[v]) {
+            seen_vs[v] = 1;
+            fprintf(stderr, "[native-shaders] first draw: vertex %016llx\n", (unsigned long long)kEngNativeVertexPrograms[v].vp_hash);
+        }
+    }
+    if (s_last_native && !seen[s_last_native - 1u]) {
+        seen[s_last_native - 1u] = 1;
+        fprintf(stderr, "[native-shaders] first draw: pixel %016llx\n", (unsigned long long)kEngNativePrograms[s_last_native - 1u].fp_hash);
+    }
     static u32 tr_count[48], tr_n;
     by_program[s_last_native ? s_last_native - 1u : ENG_NATIVE_PROGRAMS]++;
     if (!s_last_native) {
@@ -2152,7 +2183,10 @@ static void eng_native_shader_stats(u64 fp_hash)
     for (u32 i = 0; i < tr_n; i++)
         fprintf(stderr, "%s %016llx %u", i ? ";" : " (", (unsigned long long)tr_hash[i], tr_count[i]);
     fprintf(stderr, "%s\n", tr_n ? ")" : "");
+    eng_native_list("pixel", by_program, ENG_NATIVE_PROGRAMS, 0);
+    eng_native_list("vertex", by_vertex, ENG_NATIVE_VERTEX_PROGRAMS, 1);
     memset(by_program, 0, sizeof by_program);
+    memset(by_vertex, 0, sizeof by_vertex);
     draws = tr_n = vs_native = 0;
 }
 

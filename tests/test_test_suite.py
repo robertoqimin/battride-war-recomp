@@ -176,6 +176,22 @@ class Deciding(unittest.TestCase):
         self.assertEqual(t.native_result(good + "[native-draw] the shader for 'x' did not build:")['verdict'], 'SHADER FAILED TO BUILD')
         self.assertIn('native: x mission 1: partly translated', t.report({'native': {'x mission 1': dict(some, stage='STG04')}}))
 
+    def test_native_programs_drawn(self):
+        log = ('[native-shaders] first draw: pixel 00000000000000a3\n[native-shaders] first draw: vertex 00000000000000b1\n'
+               '[native-shaders] pixel by program: 00000000000000a3 7; 00000000000000a4 12\n'
+               '[native-shaders] vertex by program: 00000000000000b1 19\n'
+               '[native-shaders] pixel by program: 00000000000000a3 2\n'
+               '[native-shaders] first draw: pixel 00000000000000a5\n'
+               '[native-shaders] 20000 draws: vertex 20000 native; pixel 20000 native, 0 by translation\n')
+        r = t.native_result(log)
+        self.assertEqual(r['verdict'], 'ok')
+        self.assertEqual(r['used'], {'pixel': {'00000000000000a3': 9, '00000000000000a4': 12, '00000000000000a5': 0},
+                                     'vertex': {'00000000000000b1': 19}})
+        results = {'native': {'x mission 1': dict(r, stage='STG04'), 'x mission 2': dict(r, stage='STG05')}}
+        self.assertEqual(t.used_programs(results)[:2], [(('pixel', '00000000000000a5'), (0, 2)), (('pixel', '00000000000000a3'), (18, 2))])
+        self.assertIn('| pixel 00000000000000a3 | 18 | 2 |', t.report(results))
+        self.assertEqual(t.used_programs({'native': {'old': {'draws': 1}}}), [])
+
     def test_what_each_mission_sets(self):
         d = Path('/out/m1')
         self.assertEqual(t.mission_env('stages', d), ['PORT_PPU_NATIVE=check'])
