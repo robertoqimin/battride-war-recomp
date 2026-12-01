@@ -1456,6 +1456,9 @@ a parte mais longa e de maior risco, e quase não muda o fps (a thread de render
 > 83 e 37 programas (43 dos 49 e 15 dos 16). Faltam 6 que leem o cubo e 1 vertex program com registrador de condição.
 > No jogo, 12 missões por edição: 0,73% dos desenhos com pixel pela tradução na normal e 0,76% na Premium, quase todos
 > do cubo; missões 5, 9 e 11 sem nenhum. Detalhes em `docs/RENDERER.md`.
+>
+> **Busca em mapa cúbico, 01/12.** Os shaders nativos leem o cubo; os 6 programas entraram nas tabelas (89 e 37).
+> Testes sem jogo passam, falta conferir no jogo.
 
 ### N4 (pontual): sair do modelo de máquina do PS3
 

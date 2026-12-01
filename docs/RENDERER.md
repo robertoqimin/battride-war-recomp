@@ -341,7 +341,7 @@ alvos ele escreve, os bits de `SHADER_CONTROL` para os quais foi escrito e a qua
 traduzido e o **shader de fragmento nativo**, e o descompilador de programas de fragmento não roda. Isso vale para o
 3D pelo registro, para o motor RSX e para a rede de segurança do passe 2D. Se o pipeline precisar de algo que o
 template não faz, fica a tradução e o motivo vai para o log: controle de shader diferente, outra quantidade de
-constantes, saída sRGB, gama ou expansão de sinal na busca, coordenadas não normalizadas, cubo ou textura 3D. Também
+constantes, saída sRGB, gama ou expansão de sinal na busca, coordenadas não normalizadas, textura 3D, ou cubo onde o programa não lê um. Também
 fica a tradução se o shader nativo não compilar. O passe 2D continua usando o próprio vertex shader só com os 13
 programas escritos à mão, que leem apenas cor e uma coordenada.
 
@@ -401,10 +401,10 @@ unidade tem um cubo, a tradução declara cada textura separada (`rsx_texN`, nã
 conhecia a segunda grafia. São 1200 pipelines dos dumps novos, sempre com o cubo na unidade 8. Agora o transcritor e o
 conferidor leem as duas (`read_translation`).
 
-Continuam pela tradução:
+Nessa geração ficaram pela tradução:
 
 - Fragmento, 6 programas que leem o cubo: `0901213bda0d9e6b`, `26ff82bbed6acb13`, `3b813f4166b72c74`,
-  `97093a0cc6a24e9f`, `cad77d3410cdcaec`, `f9a3f9dd62c014c1`. O modelo nativo não tem busca em cubo.
+  `97093a0cc6a24e9f`, `cad77d3410cdcaec`, `f9a3f9dd62c014c1`. O modelo nativo não tinha busca em cubo (ver abaixo).
 - Vértice, 1 programa com registrador de condição: `528d62339af551cc`.
 
 **Cobertura no jogo** (`test_suite.py native`: passe 2D, lotes 3D e shaders nativos, GPU integrada, 12 missões por
@@ -425,6 +425,16 @@ sai em pedaços e outra mensagem do log às vezes a corta.
 
 Nas capturas de uma luta por missão, lado a lado com as da coleta (tradução), não se vê defeito. São momentos
 diferentes: não é comparação pixel a pixel.
+
+## Busca em mapa cúbico (01/12)
+
+O `fp2native.py` escreve a busca no cubo como `CU<u>(direção)`, o `fpcheck.py` a confere e o motor a monta
+(`eng_native_ps`): com cubo, cada textura é declarada separada, porque o backend Vulkan usa outro layout nesses
+pipelines. O programa só usa o shader nativo se as unidades que ele lê como cubo são as que têm um cubo ligado. Uma
+textura 3D continua recusada. Os 6 programas do cubo entraram nas tabelas: **89 programas de fragmento e 37 vertex
+programs**, sem mudança nos outros. `tests/test_native_shaders.sh` monta os shaders de fragmento nativos (os
+escritos à mão, os das tabelas locais e um inventado com cubo), com e sem sombra, e compila todos com o
+`glslangValidator`. As duas edições foram recompiladas e os testes sem jogo passam. **Falta a conferência no jogo.**
 
 ## Custo das etapas 3D, medido de novo (28/11)
 
@@ -462,7 +472,6 @@ shaders para o lado nativo não custou nada mensurável, e também não ganhou n
 4. Ligar a opção `PORT_NATIVE_PASS` no build por padrão, com o passe ainda escolhido em tempo de execução, depois de
    cobrir mais telas (galeria, loja, briefing) e o HUD de mais fases.
 5. Cena 3D: desenhar os lotes direto no backend, sem passar pelos métodos RSX (vértices pelo registro, como no 2D).
-6. Acrescentar a busca em cubo (quase todos os desenhos que ainda vão pela tradução nas 12 missões) e o registrador de
-   condição dos vertex programs, pegar o `459b7959ae789c49` num dump da missão 3, e passar ao `make_tables.py` dumps das outras telas (`PORT_NATIVE_DEBUG` lista os programas que
+6. Conferir a busca em cubo no jogo, acrescentar o registrador de condição dos vertex programs, pegar o `459b7959ae789c49` num dump da missão 3, e passar ao `make_tables.py` dumps das outras telas (`PORT_NATIVE_DEBUG` lista os programas que
    ainda caem na tradução).
 7. Dar nomes e comentários aos materiais mais usados (o corpo transcrito é exato, mas os valores se chamam `vN`).
