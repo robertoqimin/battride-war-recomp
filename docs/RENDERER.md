@@ -407,7 +407,24 @@ Continuam pela tradução:
   `97093a0cc6a24e9f`, `cad77d3410cdcaec`, `f9a3f9dd62c014c1`. O modelo nativo não tem busca em cubo.
 - Vértice, 1 programa com registrador de condição: `528d62339af551cc`.
 
-A cobertura dentro do jogo com as tabelas novas (`test_suite.py native`) ainda não foi medida.
+**Cobertura no jogo** (`test_suite.py native`: passe 2D, lotes 3D e shaders nativos, GPU integrada, 12 missões por
+edição, nenhum shader recusado na compilação):
+
+| | Normal | Premium |
+|---|---|---|
+| Desenhos | 22.780.000 | 21.660.000 |
+| Pixel pela tradução | 165.276 (0,73%) | 164.792 (0,76%) |
+| Vértice pela tradução | 141 | 101 |
+| Missões sem nenhum desenho pela tradução | 5, 9 e 11 | 5, 9 e 11 |
+
+Nas outras missões a parcela pela tradução fica entre 0,5% e 1,1% dos desenhos, menos na 8 (STG07): 8,0% na normal e
+7,3% na Premium. Os programas contados pela tradução são os 6 do cubo (329.312 dos 330.068 desenhos), o vertex program da missão 10 (é a única com desenhos
+de vértice traduzidos) e um programa de fragmento novo, `459b7959ae789c49`: 98 desenhos, só na missão 3 (STG13) das
+duas edições. Ele não apareceu em nenhum dump. Faltam 658 desenhos sem programa: a lista
+sai em pedaços e outra mensagem do log às vezes a corta.
+
+Nas capturas de uma luta por missão, lado a lado com as da coleta (tradução), não se vê defeito. São momentos
+diferentes: não é comparação pixel a pixel.
 
 ## Custo das etapas 3D, medido de novo (28/11)
 
@@ -445,7 +462,7 @@ shaders para o lado nativo não custou nada mensurável, e também não ganhou n
 4. Ligar a opção `PORT_NATIVE_PASS` no build por padrão, com o passe ainda escolhido em tempo de execução, depois de
    cobrir mais telas (galeria, loja, briefing) e o HUD de mais fases.
 5. Cena 3D: desenhar os lotes direto no backend, sem passar pelos métodos RSX (vértices pelo registro, como no 2D).
-6. Medir a cobertura das 12 missões com as tabelas novas, acrescentar a busca em cubo e o registrador de condição dos
-   vertex programs, e passar ao `make_tables.py` dumps das outras telas (`PORT_NATIVE_DEBUG` lista os programas que
+6. Acrescentar a busca em cubo (quase todos os desenhos que ainda vão pela tradução nas 12 missões) e o registrador de
+   condição dos vertex programs, pegar o `459b7959ae789c49` num dump da missão 3, e passar ao `make_tables.py` dumps das outras telas (`PORT_NATIVE_DEBUG` lista os programas que
    ainda caem na tradução).
 7. Dar nomes e comentários aos materiais mais usados (o corpo transcrito é exato, mas os valores se chamam `vN`).

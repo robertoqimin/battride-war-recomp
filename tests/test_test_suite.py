@@ -169,6 +169,8 @@ class Deciding(unittest.TestCase):
         self.assertEqual(some['verdict'], 'partly translated')
         self.assertEqual((some['translated'], some['vertex_translated']), (10, 20))
         self.assertEqual(some['programs'], {'00000000000000a3': 8, '00000000000000a4': 2})
+        cut = line % (19990, 19995, 5, ' (00000000000000a3 4; 00000000000000a4 1[cellSpurs] _SendSignal(taskset=0x0079C200 id=0)')
+        self.assertEqual(t.native_result(cut)['programs'], {'00000000000000a3': 4, '00000000000000a4': 1})
         self.assertEqual(t.native_result('')['verdict'], 'nothing counted')
         self.assertEqual(t.native_result(good, 'crashed')['verdict'], 'CRASHED')
         self.assertEqual(t.native_result(good + "[native-draw] the shader for 'x' did not build:")['verdict'], 'SHADER FAILED TO BUILD')

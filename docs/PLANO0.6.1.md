@@ -1454,7 +1454,8 @@ a parte mais longa e de maior risco, e quase não muda o fps (a thread de render
 > **Tabelas das 12 missões, 30/11.** Dumps das 12 missões nas duas edições: 49 programas de fragmento e 16 vertex
 > programs fora das tabelas. O transcritor aprendeu a grafia das cenas com mapa cúbico, e as tabelas locais passaram a
 > 83 e 37 programas (43 dos 49 e 15 dos 16). Faltam 6 que leem o cubo e 1 vertex program com registrador de condição.
-> Falta medir a cobertura dentro do jogo. Detalhes em `docs/RENDERER.md`.
+> No jogo, 12 missões por edição: 0,73% dos desenhos com pixel pela tradução na normal e 0,76% na Premium, quase todos
+> do cubo; missões 5, 9 e 11 sem nenhum. Detalhes em `docs/RENDERER.md`.
 
 ### N4 (pontual): sair do modelo de máquina do PS3
 

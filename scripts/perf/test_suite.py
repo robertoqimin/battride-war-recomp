@@ -225,10 +225,9 @@ def native_result(log, ended='ok'):
     programs = {}
     for m in NATIVE_LINE.finditer(log):
         draws += int(m.group(1)); vertex += int(m.group(2)); pixel += int(m.group(3)); translated += int(m.group(4))
-        for item in (m.group(5) or '').split(';'):
-            if item.strip():
-                h, n = item.split()
-                programs[h] = programs.get(h, 0) + int(n)
+        # The list is printed in pieces: another thread's message can land inside it.
+        for h, n in re.findall(r'\b([0-9a-f]{16}) (\d+)', m.group(5) or ''):
+            programs[h] = programs.get(h, 0) + int(n)
     failed = log.count('did not build')
     if failed:
         verdict = 'SHADER FAILED TO BUILD'
