@@ -522,6 +522,14 @@ não têm par. A luta da STG02 não passa por todos os programas novos, e a edi�
 Decisão: os shaders nativos ficam, mesmo com o empate, porque reduzem a dependência da tradução. Continuam desligados
 por padrão, junto com o passe nativo.
 
+## Contagem por programa nativo (01/12)
+
+Com `PORT_NATIVE_DEBUG`, o log diz também, a cada 20.000 desenhos, quantos usaram cada programa nativo
+(`pixel by program`, `vertex by program`) e, na hora, o primeiro desenho de cada um (`first draw`): os desenhos depois
+do último bloco de 20.000 nunca entram na contagem, e um programa raro podia sumir aí. O `test_suite.py` soma tudo na
+tabela "Native programs drawn" do relatório, dos menos usados para os mais usados. Testes sem jogo passam nas duas
+edições; ainda não foi usada numa partida.
+
 ## Próximos passos
 
 1. Pegar também os métodos calculados (texturas, constantes de vértice) e os comandos da `libgcm`, para o mapa de
@@ -533,5 +541,5 @@ por padrão, junto com o passe nativo.
    cobrir mais telas (galeria, loja, briefing) e o HUD de mais fases.
 5. Cena 3D: desenhar os lotes direto no backend, sem passar pelos métodos RSX (vértices pelo registro, como no 2D).
 6. Coletar o `dcca0b5015fdf024` (missão 10, luta longa) e passar ao `make_tables.py` dumps das outras telas
-   (`PORT_NATIVE_DEBUG` lista os programas que ainda caem na tradução). Contar no log os desenhos de cada programa nativo.
+   (`PORT_NATIVE_DEBUG` lista os programas que ainda caem na tradução).
 7. Dar nomes e comentários aos materiais mais usados (o corpo transcrito é exato, mas os valores se chamam `vN`).
