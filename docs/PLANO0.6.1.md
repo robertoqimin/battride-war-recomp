@@ -1466,7 +1466,7 @@ a parte mais longa e de maior risco, e quase não muda o fps (a thread de render
 > Decisão (01/12): manter os shaders nativos, desligados por padrão.
 > Com a contagem por programa, os dois últimos (`459b…` e `528d…`) foram vistos em uso nativo nas duas edições.
 > Novos na missão 10 normal: `dcca0b5015fdf024`, `586e8a695d415d87` e o vértice `5fbb7804405da3e3`, coletados pelas
-> partidas nativas e transcritos; falta instalar.
+> partidas nativas e instalados (tabelas 92 e 39); falta vê-los no jogo.
 
 ### N4 (pontual): sair do modelo de máquina do PS3
 

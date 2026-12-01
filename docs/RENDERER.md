@@ -560,7 +560,9 @@ Primeira coleta assim, três partidas da missão 10 normal (200 s de luta cada):
 | 2 | 202 de pixel | `dcca0b5015fdf024` (pixel) |
 | 3 | 45 de pixel | `dcca0b5015fdf024`, de novo |
 
-Os três transcrevem e passam no conferidor. Ainda não estão nas tabelas instaladas.
+Os três transcrevem e passam no conferidor, e estão nas tabelas: **92 programas de fragmento e 39 vertex programs**,
+sem mudança nos 90 e 38 anteriores. As duas edições foram recompiladas e os testes sem jogo passam. Falta vê-los
+desenhados pelos shaders nativos no jogo.
 
 ## Próximos passos
 
@@ -572,6 +574,6 @@ Os três transcrevem e passam no conferidor. Ainda não estão nas tabelas insta
 4. Ligar a opção `PORT_NATIVE_PASS` no build por padrão, com o passe ainda escolhido em tempo de execução, depois de
    cobrir mais telas (galeria, loja, briefing) e o HUD de mais fases.
 5. Cena 3D: desenhar os lotes direto no backend, sem passar pelos métodos RSX (vértices pelo registro, como no 2D).
-6. Pôr nas tabelas o `dcca0b5015fdf024`, o `586e8a695d415d87` e o vértice `5fbb7804405da3e3` (já coletados) e passar ao `make_tables.py` dumps das outras telas
+6. Ver no jogo o `dcca0b5015fdf024`, o `586e8a695d415d87` e o vértice `5fbb7804405da3e3` (missão 10) e passar ao `make_tables.py` dumps das outras telas
    (`PORT_NATIVE_DEBUG` lista os programas que ainda caem na tradução).
 7. Dar nomes e comentários aos materiais mais usados (o corpo transcrito é exato, mas os valores se chamam `vN`).
