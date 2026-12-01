@@ -544,6 +544,14 @@ de um programa de pixel novo, `586e8a695d415d87`, e de um ou mais vertex program
 pixel e vértice vieram no mesmo bloco de 20.000. Como o `dcca0b5015fdf024`, só apareceu em uma partida. Em programas
 raros a missão 10 muda de uma partida para outra.
 
+## Coleta durante as partidas nativas (01/12)
+
+Com os shaders nativos ligados, `RSX_ENGINE_SHADER_DUMP` grava só os programas que não estão nas tabelas. Um que está
+nas tabelas, mas caiu na tradução por causa do estado, fica de fora: o dump dele daria um segundo corpo ao mesmo
+programa e o `make_tables.py` o tiraria das tabelas. A parte `native` do `test_suite.py` liga o dump
+(`native/<árvore>/mN/dump`, aceito pelo `make_tables.py`), lista os novos em `collected` (`result.json`) e mostra o
+hash dos vértices traduzidos (`vertex by translation` no log). Testes sem jogo passam; ainda não foi usada numa partida.
+
 ## Próximos passos
 
 1. Pegar também os métodos calculados (texturas, constantes de vértice) e os comandos da `libgcm`, para o mapa de
