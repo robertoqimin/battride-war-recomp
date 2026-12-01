@@ -88,7 +88,7 @@ class P:
         if t == 'v' and self.peek() == '[':
             self.take('['); n = int(self.take()); self.take(']')
             return ('vec', 'in%d' % n)
-        if t in ('r', 'h', 'o') and self.peek() == '[':
+        if t in ('r', 'h', 'o', 'cc') and self.peek() == '[':
             self.take('['); n = int(self.take()); self.take(']')
             return ('reg', self.regs.get((t, n), default_lanes(t)))
         if t in ('cc0', 'cc1'):
@@ -196,6 +196,35 @@ def read_translation(path):
     cubes = set(re.findall(r'^TextureCube +rsx_tex(\d+)\b', src, re.M))
     return re.sub(r'\brsx_tex(\d+)\.', lambda m: 'rsx_%s[%s].' % ('cube' if m.group(1) in cubes else 'tex', m.group(1)), src)
 
+STORE = re.compile(r'([rho]|cc)(?:\[(\d+)\]|([01]))\.([xyzw]+) = _v\.([xyzw]+)')
+STORE_P = re.compile(r'([rh])\[(\d+)\]\.([xyzw]+) = \(_p\.([xyzw]+) != 0\.0\) \? _v\.([xyzw]+) : ([rh])\[(\d+)\]\.([xyzw]+)')
+STORE_IF = re.compile(r'if \((cc\[[01]\]\.[xyzw] (?:<|==|<=|>|!=|>=) 0\.0)\) ([ro]|cc)\[(\d+)\]\.([xyzw]) = _v\.([xyzw])')
+
+def stores(rest):
+    """The writes of a block, after its `_v`, in order: (register, mask,
+    kind, condition), kind '' for a plain one, 'p' for lanes picked by the
+    fragment condition vector, 'if' for a lane under a vertex condition.
+    Anything else is refused."""
+    out, pred = [], None
+    for st in (x.strip() for x in rest.split(';')):
+        if not st: continue
+        m = re.fullmatch(r'float4 _p = (.*)', st)
+        if m:
+            pred = m.group(1); continue
+        m = STORE.fullmatch(st)
+        if m and m.group(4) == m.group(5) and (m.group(3) is None or m.group(1) == 'cc'):
+            out.append(((m.group(1), int(m.group(2) or m.group(3))) if m.group(2) else (m.group(1) + m.group(3), 0), m.group(4), '', None))
+            continue
+        m = STORE_P.fullmatch(st)
+        if m and pred is not None and m.group(3) == m.group(4) == m.group(5) == m.group(8) and m.group(1, 2) == m.group(6, 7):
+            out.append(((m.group(1), int(m.group(2))), m.group(3), 'p', pred)); continue
+        m = STORE_IF.fullmatch(st)
+        if m and m.group(4) == m.group(5):
+            out.append(((m.group(2), int(m.group(3))), m.group(4), 'if', m.group(1))); continue
+        raise SyntaxError('store ' + st)
+    if not out: raise SyntaxError('no store in ' + rest)
+    return out
+
 # ---- the program --------------------------------------------------------------
 
 def parse_program(path):
@@ -216,24 +245,25 @@ def parse_program(path):
             m = re.match(r'\{ float4 _v = (.*?);( _v = saturate\(_v\);)? *(.*)\}$', text)
             ast = P(m.group(1), regs).expr()
             if m.group(2): ast = ('call', ('id', 'saturate'), [ast])
-            rest = m.group(3)
-            pm = re.search(r'float4 _p = (.*?); +([rh])\[(\d+)\]\.([xyzw]+) = ', rest)
-            if pm:
-                cond = P(pm.group(1), regs).expr()
-                rk = (pm.group(2), int(pm.group(3))); mask = pm.group(4)
-                old = ('reg', list(regs.get(rk, [None]*4)))
-                ast = ('?', ('bin', '!=', cond, ('num', '0.0')), ast, old)
-            else:
-                dm = re.match(r'([rho])\[(\d+)\]\.([xyzw]+) = _v\.[xyzw]+;', rest)
-                cm = re.match(r'(cc[01])\.([xyzw]+) = _v\.[xyzw]+;', rest)
-                if dm: rk = (dm.group(1), int(dm.group(2))); mask = dm.group(3)
-                elif cm: rk = (cm.group(1), 0); mask = cm.group(2)
-                else: raise SyntaxError(text)
-            ins = Instr(recognise(ast), mask, rk)
-            ins.idx = len(instrs); instrs.append(ins)
-            lanes = list(regs.get(rk, default_lanes(rk[0])))
-            for ch in mask: lanes[COMP.index(ch)] = (ins, ch)
-            regs[rk] = lanes
+            def add(a, mask, rk):
+                ins = Instr(recognise(a), mask, rk)
+                ins.idx = len(instrs); instrs.append(ins)
+                return ins
+            writes = stores(m.group(3))
+            # one value for the block when a second write or a vertex
+            # condition reads it
+            value = add(ast, 'xyzw', None) if len(writes) > 1 or writes[0][2] == 'if' else None
+            if value: ast = ('reg', [(value, ch) for ch in COMP])
+            for rk, mask, kind, cond in writes:
+                old = list(regs.get(rk, default_lanes(rk[0])))
+                if kind:
+                    c = P(cond, regs).expr()
+                    if kind == 'p': c = ('bin', '!=', c, ('num', '0.0'))
+                    ins = add(('?', c, ast, ('reg', old)), mask, rk)
+                else:
+                    ins = value or add(ast, mask, rk)
+                for ch in mask: old[COMP.index(ch)] = (ins, ch)
+                regs[rk] = old
         elif ln.startswith('if (') and ln.endswith('discard;') and '_rsx_' not in ln:
             kills.append((len(instrs), recognise(P(ln[4:ln.rindex(') discard')], regs).expr())))
         elif ln.startswith('float4 _o'):

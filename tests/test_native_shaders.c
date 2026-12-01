@@ -1,4 +1,4 @@
-/* Writes the pixel shader the engine builds for every native program it has
+/* Writes the pixel and vertex shaders the engine builds for every native program it has
  * (the hand-written ones, the local tables when present, and a made-up one
  * that fetches a cube), with and without a shadow unit, for
  * test_native_shaders.sh to compile. */
@@ -34,6 +34,13 @@ int main(int argc, char** argv)
             if ((strstr(ps, "TextureCube rsx_tex8 ") != NULL) != (eng_native_cubes(p) == 0x100u)) return 1;
             if (write_ps(argv[1], (int)i, s ? "shadow" : "plain", ps)) return 1;
         }
+    }
+    for (u32 i = 0; i < ENG_NATIVE_VERTEX_PROGRAMS; i++) {
+        if (!eng_native_vs(ps, sizeof ps, &kEngNativeVertexPrograms[i], 0xFFFFu, 0xFu)) return 1;
+        char path[512];
+        snprintf(path, sizeof path, "%s/%03u.vert", argv[1], i);
+        FILE* f = fopen(path, "w");
+        if (!f || fputs(ps, f) < 0 || fclose(f)) return 1;
     }
     printf("%u programs\n", (unsigned)ENG_NATIVE_PROGRAMS + 1u);
     return 0;

@@ -56,6 +56,24 @@ PSOutput main(PSInput input) {
 }
 """
 
+# The vertex translation's shape: a condition register, a write under it, a
+# block that writes two registers.
+VERTEX = """VSOutput main(VSInput input) {
+    { float4 _v = (float4)((float4)(((vp_c[7]).xxxx)==((v[3]).xxxx)));
+        cc[0].x = _v.x;
+    }
+    { float4 _v = (float4)(vp_mul(((v[0]).xyzw),((vp_c[1]).xyzw)));
+        o[0].xyzw = _v.xyzw;
+        r[0].xy = _v.xy;
+    }
+    { float4 _v = (float4)((1.0/((vp_c[2]).yyyy).x));
+        if (cc[0].x == 0.0) r[0].x = _v.x;
+    }
+    { float4 _v = (float4)((r[0]).xyxy); _v = saturate(_v);
+        o[8].xy = _v.xy;
+    }
+"""
+
 
 class Fp2NativeTests(unittest.TestCase):
     def setUp(self):
@@ -106,6 +124,29 @@ class Fp2NativeTests(unittest.TestCase):
     def test_a_fetch_from_a_volume_is_refused(self):
         with self.assertRaises(SyntaxError):
             self.xyz_fetch('Texture3D  ')
+
+    def vertex(self, text=VERTEX):
+        self.path.write_text('    float4 a0:ATTR0; float4 a3:ATTR3;\n' + text)
+        return '\n'.join(self.body()[0])
+
+    def test_vertex_conditions_and_blocks_with_two_writes(self):
+        text = self.vertex()
+        self.assertIn('== 0.0 ?', text)
+        self.assertEqual(fpcheck.check(str(self.path), text, 200, report=None), 0)
+        self.assertIn('0.0 ? 1.0 / vp_c[2].y :', text)
+        self.assertGreater(fpcheck.check(str(self.path), text.replace('== 0.0 ?', '!= 0.0 ?'), 100, report=None), 0)
+
+    def test_the_checker_reaches_the_equal_side_of_a_condition(self):
+        text = self.vertex(VERTEX.replace('(v[3]).xxxx', '(vp_c[6]).xxxx'))
+        self.assertEqual(fpcheck.check(str(self.path), text, 100, report=None), 0)
+        import re
+        always = re.sub(r'\(float\)\([^()]*\) == 0\.0 \?', '1.0 == 1.0 ?', text)
+        self.assertNotEqual(always, text)
+        self.assertGreater(fpcheck.check(str(self.path), always, 100, report=None), 0)
+
+    def test_an_unknown_write_is_refused(self):
+        with self.assertRaises(SyntaxError):
+            self.vertex(VERTEX.replace('r[0].xy = _v.xy;', 'a0.x = (int)_v.x;'))
 
     def test_the_checker_catches_a_change(self):
         lines = self.body()[0]

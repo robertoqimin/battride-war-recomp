@@ -9,7 +9,7 @@ unit compares the reference against it), the same for both sides.
 usage: fpcheck.py pipeN.ps.hlsl body.txt [trials]  (exit 1 when any differ)"""
 import math, random, re, sys
 sys.path.insert(0, __import__('os').path.dirname(__file__))
-from fp2native import P, COMP, read_translation
+from fp2native import P, COMP, read_translation, stores
 
 class RegName:
     def get(self, k, d=None): return ('R',) + k
@@ -222,21 +222,12 @@ def run_translation(path, m):
             mm = re.match(r'\{ float4 _v = (.*?);( _v = saturate\(_v\);)? *(.*)\}$', text)
             v = bc(m.ev(P(mm.group(1), rn).expr()), 4)
             if mm.group(2): v = [sat(x) for x in v]
-            rest = mm.group(3)
-            pm = re.search(r'float4 _p = (.*?); +([rh])\[(\d+)\]\.([xyzw]+) = ', rest)
-            if pm:
-                p = bc(m.ev(P(pm.group(1), rn).expr()), 4)
-                key = (pm.group(2), int(pm.group(3)))
+            for key, mask, kind, cond in stores(mm.group(3)):
+                p = bc(m.ev(P(cond, rn).expr()), 4) if kind else [1.0] * 4
                 cur = m.regs.setdefault(key, [0.0] * 4)
-                for ch in pm.group(4):
+                for ch in mask:
                     j = COMP.index(ch)
                     if p[j] != 0.0: cur[j] = v[j]
-                continue
-            dm = re.match(r'([rho])\[(\d+)\]\.([xyzw]+) = _v\.[xyzw]+;', rest)
-            cm = re.match(r'(cc[01])\.([xyzw]+) = _v\.[xyzw]+;', rest)
-            key, mask = ((dm.group(1), int(dm.group(2))), dm.group(3)) if dm else ((cm.group(1), 0), cm.group(2))
-            cur = m.regs.setdefault(key, [0.0] * 4)
-            for ch in mask: cur[COMP.index(ch)] = v[COMP.index(ch)]
         elif ln.startswith('if (') and ln.endswith('discard;') and '_rsx_' not in ln:
             c = ln[4:ln.rindex(') discard')]
             if m.ev(P(c, rn).expr())[0] != 0.0: killed = True
@@ -292,6 +283,9 @@ def check(path, body, trials=300, report=print):
             inputs['in%d' % k] = vec() if k in attrs else [0.0, 0.0, 0.0, 1.0]
         consts = [vec() for _ in range(max(nconst, 1))]
         vconsts = [vec() for _ in range(512)] if vertex else []
+        if t % 25 == 24:   # everything zero: comparisons for equality hold
+            vconsts = [[0.0] * 4 for _ in vconsts]
+            consts = [[0.0] * 4 for _ in consts]
         seed = rng.randrange(1000)
         a = Machine(inputs, consts, seed); a.shadow = shadow; a.VC = vconsts
         b = Machine(inputs, consts, seed); b.shadow = shadow; b.VC = vconsts

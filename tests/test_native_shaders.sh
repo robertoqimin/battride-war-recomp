@@ -10,8 +10,8 @@ mkdir "$dir/ps"
     -I"$sdk/runtime" -I"$root/include" -I"$root/port/graphics" "$root/tests/test_native_shaders.c" -o "$dir/test" \
     -Wl,--gc-sections -Wl,--unresolved-symbols=ignore-all -lm
 "$dir/test" "$dir/ps"
-for f in "$dir"/ps/*.frag; do
-    glslangValidator -D -V -e main -S frag --target-env vulkan1.0 "$f" -o "$dir/out.spv" > "$dir/log" 2>&1 \
+for f in "$dir"/ps/*; do
+    glslangValidator -D -V -e main -S "${f##*.}" --target-env vulkan1.0 "$f" -o "$dir/out.spv" > "$dir/log" 2>&1 \
         || { head -20 "$dir/log"; echo "native shaders: $(basename "$f") does not compile"; exit 1; }
 done
 echo "native shaders: ok"
