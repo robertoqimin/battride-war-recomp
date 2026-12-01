@@ -568,16 +568,33 @@ milhões (normal) e 2,66 milhões (Premium), e nada novo coletado. O `dcca0b5015
 na Premium (262 desenhos). O `586e8a695d415d87` e o vértice `5fbb7804405da3e3` não apareceram em nenhuma das duas:
 ainda não foram vistos em uso nativo. Nenhum shader falhou ao compilar.
 
+## Galeria, loja, preparação e Rider Road (01/12)
+
+Visita às telas nas duas edições, guiada à mão por `drive_game.sh`, com os shaders nativos e a coleta ligados (save
+copiado; a compra na loja foi na cópia): menu principal, galeria (figuras, loja, sons, dados), opções, mapa da Crônica,
+escolha de personagem, preparação ("briefing": técnicas, habilidades), abertura da missão, tutorial, pausa e Rider Road.
+
+| Edição | Desenhos | Pela tradução | Coletado |
+|---|---|---|---|
+| Normal | 3.340.000 | 461 de pixel | `71a5e7b42d26b5bd` |
+| Premium | 3.820.000 | 1.475 de pixel | `71a5e7b42d26b5bd` |
+
+Até a entrada na Rider Road nada foi coletado: os menus, a galeria, a loja e a preparação já usam só programas das
+tabelas. O `71a5e7b42d26b5bd` apareceu na missão da Rider Road (normal e Premium), transcreve e passa no conferidor;
+falta pôr nas tabelas. Os 28 desenhos a mais na soma da Premium vêm de uma linha do log cortada por outra thread.
+
+Esta visita não cobre tudo: só uma missão da Rider Road, uma da Crônica e parte das listas da loja e das figuras.
+
 ## Próximos passos
 
 1. Pegar também os métodos calculados (texturas, constantes de vértice) e os comandos da `libgcm`, para o mapa de
    material ficar completo.
 2. Mapear os campos de estado de render que a op5 grava no dispositivo (blend, alpha, depth, cull).
-3. Cobrir mais telas (galeria, loja, briefing, outras fases) com `PORT_NATIVE_DEBUG`, escrevendo à mão os programas
+3. Cobrir mais telas (outras missões da Rider Road e da Crônica, outras fases) com `PORT_NATIVE_DEBUG`, escrevendo à mão os programas
    que caírem na tradução.
 4. Ligar a opção `PORT_NATIVE_PASS` no build por padrão, com o passe ainda escolhido em tempo de execução, depois de
    cobrir mais telas (galeria, loja, briefing) e o HUD de mais fases.
 5. Cena 3D: desenhar os lotes direto no backend, sem passar pelos métodos RSX (vértices pelo registro, como no 2D).
-6. Ver no jogo o `586e8a695d415d87` e o vértice `5fbb7804405da3e3` (missão 10) e passar ao `make_tables.py` dumps das outras telas
+6. Pôr o `71a5e7b42d26b5bd` (Rider Road) nas tabelas e ver no jogo o `586e8a695d415d87` e o vértice `5fbb7804405da3e3` (missão 10) e passar ao `make_tables.py` dumps das outras telas
    (`PORT_NATIVE_DEBUG` lista os programas que ainda caem na tradução).
 7. Dar nomes e comentários aos materiais mais usados (o corpo transcrito é exato, mas os valores se chamam `vN`).

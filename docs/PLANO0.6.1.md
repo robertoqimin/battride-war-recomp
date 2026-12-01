@@ -1468,6 +1468,8 @@ a parte mais longa e de maior risco, e quase não muda o fps (a thread de render
 > Novos na missão 10 normal: `dcca0b5015fdf024`, `586e8a695d415d87` e o vértice `5fbb7804405da3e3`, coletados pelas
 > partidas nativas e instalados (tabelas 92 e 39). O `dcca…` foi visto em uso nativo (Premium); o
 > `586e…` e o `5fbb…` ainda não apareceram com as tabelas novas.
+> Menus, galeria, loja e preparação visitados nas duas edições sem nada na tradução; na missão da Rider Road, um
+> programa novo (`71a5e7b42d26b5bd`), coletado e transcrito, fora das tabelas.
 
 ### N4 (pontual): sair do modelo de máquina do PS3
 
