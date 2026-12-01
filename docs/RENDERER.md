@@ -500,6 +500,25 @@ Resultado (STG02 60 s, GPU integrada, quatro medições por configuração em du
 As três empatam: a variação entre execuções (±3,5 fps) é maior que qualquer diferença. Mover os desenhos e os
 shaders para o lado nativo não custou nada mensurável, e também não ganhou nada.
 
+## Fps com as tabelas completas (01/12)
+
+Mesmo executável (edição normal, tabelas 90 e 38), `PORT_NATIVE_PASS=hud` e `PORT_NATIVE_3D=draw` nos dois lados; só
+muda `PORT_NATIVE_SHADERS`. STG02, 60 s de luta, GPU integrada, partidas alternadas, 5 válidas por lado:
+
+| | Tradução | Shaders nativos |
+|---|---|---|
+| Pior trecho de 5 s (média; mín. a máx.) | 52,7 (52,4 a 53,2) | 52,6 (52,2 a 53,0) |
+| Média de fps | 58,0 | 58,3 |
+| p99 (ms) | 23,2 | 23,1 |
+| 1% mais lento (fps) | 30,8 | 31,0 |
+| Quadros acima de 33 ms | 19,4 | 20,2 |
+| ms ocupados, ajustado a 650 desenhos por quadro | 15,57 | 15,44 |
+
+**Empate**: as diferenças são menores que a variação entre partidas. Das 10 partidas da rodada, uma de cada lado foi
+descartada pela regra do teste (média abaixo de 400 desenhos por quadro: o jogo ficou fora da luta). Um par extra
+foi jogado em seguida, então 3 dos 5 pares são da rodada original, 1 é do par extra e as outras duas partidas válidas
+não têm par. A luta da STG02 não passa por todos os programas novos, e a edição Premium não foi medida.
+
 ## Próximos passos
 
 1. Pegar também os métodos calculados (texturas, constantes de vértice) e os comandos da `libgcm`, para o mapa de

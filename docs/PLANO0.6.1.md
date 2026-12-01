@@ -1462,6 +1462,7 @@ a parte mais longa e de maior risco, e quase não muda o fps (a thread de render
 > Os dois programas que faltavam (`459b7959ae789c49` e o vertex program da missão 10) também entraram: 90 e 38, todos
 > os dos dumps. Nas missões 3 e 10, com 200 s de luta: 0 pela tradução, menos 101 desenhos de um programa novo
 > (`dcca0b5015fdf024`, missão 10 normal), ainda sem coleta.
+> Fps com as tabelas 90 e 38 contra a tradução (STG02, normal): empate, 52,6 contra 52,7 no pior trecho de 5 s.
 
 ### N4 (pontual): sair do modelo de máquina do PS3
 
