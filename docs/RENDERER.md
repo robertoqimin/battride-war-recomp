@@ -550,7 +550,17 @@ Com os shaders nativos ligados, `RSX_ENGINE_SHADER_DUMP` grava só os programas 
 nas tabelas, mas caiu na tradução por causa do estado, fica de fora: o dump dele daria um segundo corpo ao mesmo
 programa e o `make_tables.py` o tiraria das tabelas. A parte `native` do `test_suite.py` liga o dump
 (`native/<árvore>/mN/dump`, aceito pelo `make_tables.py`), lista os novos em `collected` (`result.json`) e mostra o
-hash dos vértices traduzidos (`vertex by translation` no log). Testes sem jogo passam; ainda não foi usada numa partida.
+hash dos vértices traduzidos (`vertex by translation` no log). Testes sem jogo passam.
+
+Primeira coleta assim, três partidas da missão 10 normal (200 s de luta cada):
+
+| Partida | Pela tradução | Coletado |
+|---|---|---|
+| 1 | 604 de pixel, 604 de vértice | `586e8a695d415d87` (pixel) e `5fbb7804405da3e3` (vértice) |
+| 2 | 202 de pixel | `dcca0b5015fdf024` (pixel) |
+| 3 | 45 de pixel | `dcca0b5015fdf024`, de novo |
+
+Os três transcrevem e passam no conferidor. Ainda não estão nas tabelas instaladas.
 
 ## Próximos passos
 
@@ -562,6 +572,6 @@ hash dos vértices traduzidos (`vertex by translation` no log). Testes sem jogo 
 4. Ligar a opção `PORT_NATIVE_PASS` no build por padrão, com o passe ainda escolhido em tempo de execução, depois de
    cobrir mais telas (galeria, loja, briefing) e o HUD de mais fases.
 5. Cena 3D: desenhar os lotes direto no backend, sem passar pelos métodos RSX (vértices pelo registro, como no 2D).
-6. Coletar o `dcca0b5015fdf024` e o `586e8a695d415d87` (missão 10, luta longa, normal) e passar ao `make_tables.py` dumps das outras telas
+6. Pôr nas tabelas o `dcca0b5015fdf024`, o `586e8a695d415d87` e o vértice `5fbb7804405da3e3` (já coletados) e passar ao `make_tables.py` dumps das outras telas
    (`PORT_NATIVE_DEBUG` lista os programas que ainda caem na tradução).
 7. Dar nomes e comentários aos materiais mais usados (o corpo transcrito é exato, mas os valores se chamam `vN`).
