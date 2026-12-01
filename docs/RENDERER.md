@@ -519,6 +519,9 @@ descartada pela regra do teste (média abaixo de 400 desenhos por quadro: o jogo
 foi jogado em seguida, então 3 dos 5 pares são da rodada original, 1 é do par extra e as outras duas partidas válidas
 não têm par. A luta da STG02 não passa por todos os programas novos, e a edição Premium não foi medida.
 
+Decisão: os shaders nativos ficam, mesmo com o empate, porque reduzem a dependência da tradução. Continuam desligados
+por padrão, junto com o passe nativo.
+
 ## Próximos passos
 
 1. Pegar também os métodos calculados (texturas, constantes de vértice) e os comandos da `libgcm`, para o mapa de
