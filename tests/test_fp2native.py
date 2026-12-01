@@ -91,11 +91,21 @@ class Fp2NativeTests(unittest.TestCase):
         self.assertEqual(self.body()[0], lines)
         self.assertEqual(fpcheck.check(str(self.path), '\n'.join(lines), 100, report=None), 0)
 
-    def test_a_fetch_from_a_cube_is_refused(self):
-        self.path.write_text(PROGRAM.replace('rsx_tex[0].Sample(rsx_samp[0], ((input.tc0).xyzw).xy)',
-                                             'rsx_tex0.Sample(rsx_samp[0], ((input.tc0).xyzw).xyz)'))
+    def xyz_fetch(self, kind):
+        self.path.write_text('%s rsx_tex0 : register(t0);\n' % kind
+                             + PROGRAM.replace('rsx_tex[0].Sample(rsx_samp[0], ((input.tc0).xyzw).xy)',
+                                               'rsx_tex0.Sample(rsx_samp[0], ((input.tc0).xyzw).xyz)'))
+        return '\n'.join(self.body()[0])
+
+    def test_a_fetch_from_a_cube(self):
+        text = self.xyz_fetch('TextureCube')
+        self.assertIn('CU0(input.tc0.xyz)', text)
+        self.assertEqual(fpcheck.check(str(self.path), text, 200, report=None), 0)
+        self.assertGreater(fpcheck.check(str(self.path), text.replace('input.tc0.xyz', 'input.tc0.xyx'), 50, report=None), 0)
+
+    def test_a_fetch_from_a_volume_is_refused(self):
         with self.assertRaises(SyntaxError):
-            self.body()
+            self.xyz_fetch('Texture3D  ')
 
     def test_the_checker_catches_a_change(self):
         lines = self.body()[0]

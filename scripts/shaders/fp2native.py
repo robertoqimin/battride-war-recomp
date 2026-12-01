@@ -9,7 +9,7 @@ value keeps only the lanes something reads, values read once (or plain
 moves) are folded into their reader, and the translator's forms become the
 template's: C[i] the program's constants, T<u>(c) / TP<u>(c) a fetch and a
 projective fetch on unit u (the template makes them shadow comparisons when
-the unit holds a depth texture), SL<u>(uv, lod), IP(tcN) an input divided
+the unit holds a depth texture), SL<u>(uv, lod), CU<u>(dir) a cube fetch, IP(tcN) an input divided
 by w, col the saturated colour. Nothing is reordered except by data flow,
 so the result computes what the translation computes.
 
@@ -146,6 +146,11 @@ def recognise(n):
         if fn == 'SampleLevel':
             return ('tex', 'SL' + unit, [args[1], args[2]], 2)
         raise SyntaxError('texture form %r' % (n,))
+    if k == 'call' and n[1][0] == 'member' and n[1][1][0] == 'index' and n[1][1][1] == ('id', 'rsx_cube'):
+        c = n[2][1]
+        if n[1][2] == 'Sample' and c[0] == 'swz' and c[2] == 'xyz':
+            return ('tex', 'CU' + n[1][1][2][1], [c[1]], 3)
+        raise SyntaxError('cube form %r' % (n,))
     if k == 'call' and n[1][0] == 'id' and n[1][1].startswith('_rsx_shadow'):
         unit = n[1][1][len('_rsx_shadow'):]
         c = n[2][0]
@@ -186,9 +191,10 @@ def width(n):
 def read_translation(path):
     """The translation's text. A pipeline with a cube unit declares every
     texture by itself (rsx_texN); spell its fetches as the others do, the
-    unit of a texture array. A fetch from the cube itself (an xyz
-    coordinate) is a form the template does not have, and is refused."""
-    return re.sub(r'\brsx_tex(\d+)\.', r'rsx_tex[\1].', open(path).read())
+    unit of a texture array, and the cube's own as rsx_cube[N]."""
+    src = open(path).read()
+    cubes = set(re.findall(r'^TextureCube +rsx_tex(\d+)\b', src, re.M))
+    return re.sub(r'\brsx_tex(\d+)\.', lambda m: 'rsx_%s[%s].' % ('cube' if m.group(1) in cubes else 'tex', m.group(1)), src)
 
 # ---- the program --------------------------------------------------------------
 
@@ -320,7 +326,7 @@ class Emitter:
         if k == 'tex':
             args = []
             for j, a in enumerate(n[2]):
-                args.append(self.emit(a, ('xy' if n[3] == 2 else 'xyzw') if j == 0 else 'x')[0])
+                args.append(self.emit(a, COMP[:n[3]] if j == 0 else 'x')[0])
             t = '%s(%s)' % (n[1], ', '.join(args))
             return (t if lanes == 'xyzw' else '%s.%s' % (t, lanes)), len(lanes), ATOMP
         if k == 'call':

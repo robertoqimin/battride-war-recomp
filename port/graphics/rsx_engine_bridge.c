@@ -1923,18 +1923,33 @@ static int eng_native_shaders_on(void)
     return on;
 }
 
+/* The units a native program fetches as cube maps: CU<u>( in its body. */
+static u32 eng_native_cubes(const eng_native_program* p)
+{
+    u32 mask = 0;
+    for (const char* q = p->body; (q = strstr(q, "CU")) != NULL; q += 2) {
+        char* end;
+        const unsigned long u = strtoul(q + 2, &end, 10);
+        if (end != q + 2 && *end == '(' && u < RSX_BE_MAX_TEXTURES) mask |= 1u << u;
+    }
+    return mask;
+}
+
 /* The pixel shader for a native program: the translation's interface (the
  * same inputs, texture and sampler arrays, constant buffer), the fetch
  * helpers for the units it samples, the body, then the NaN guard on every
  * target and the alpha test, as the translation applies them. A unit in
  * shadow_mask compares against its depth texture the way the translation
- * does (rsx_fp_decompiler.c, fp_shadow_helper). Returns 0 when it does not
+ * does (rsx_fp_decompiler.c, fp_shadow_helper). With a cube unit every
+ * texture is declared by itself, as the translation does: the backend binds
+ * those pipelines through another layout. Returns 0 when it does not
  * fit in cap. */
 static int eng_native_ps(char* out, size_t cap, const eng_native_program* p, u32 nslots, u32 units,
                          const rsx_fp_shadow_desc* shadow, u32 shadow_mask, const rsx_be_render_state* rs)
 {
     static const char* const cmp[8] = { "0.0", "reference < depth", "reference == depth",
         "reference <= depth", "reference > depth", "reference != depth", "reference >= depth", "1.0" };
+    const u32 cubes = eng_native_cubes(p);
     size_t n = 0;
 #define ENG_PS_PUT(...) do { const int k_ = snprintf(out + n, cap - n, __VA_ARGS__); \
         if (k_ < 0 || (size_t)k_ >= cap - n) return 0; n += (size_t)k_; } while (0)
@@ -1945,41 +1960,50 @@ static int eng_native_ps(char* out, size_t cap, const eng_native_program* p, u32
         "    float4 tc4:TEXCOORD4; float4 tc5:TEXCOORD5; float4 tc6:TEXCOORD6; float4 tc7:TEXCOORD7;\n"
         "    float4 tc8:TEXCOORD8; float4 tc9:TEXCOORD9;\n"
         "};\n"
-        "#ifdef RSX_FRAGCOORD_W_IS_RCP\n#define _rsx_inv_w(p) ((p).w)\n#else\n#define _rsx_inv_w(p) (1.0 / (p).w)\n#endif\n"
-        "Texture2D    rsx_tex[16] : register(t0);\n"
-        "SamplerState rsx_samp[16] : register(s0);\n"
+        "#ifdef RSX_FRAGCOORD_W_IS_RCP\n#define _rsx_inv_w(p) ((p).w)\n#else\n#define _rsx_inv_w(p) (1.0 / (p).w)\n#endif\n");
+    if (!cubes) ENG_PS_PUT("Texture2D    rsx_tex[16] : register(t0);\n");
+    for (u32 u = 0; cubes && u < 16; u++)
+        ENG_PS_PUT("%s rsx_tex%u : register(t%u);\n", (cubes >> u) & 1u ? "TextureCube" : "Texture2D  ", u, u);
+    ENG_PS_PUT("SamplerState rsx_samp[16] : register(s0);\n"
         "cbuffer PSConstants : register(b1) { float4 C[%u]; float4 fp_alpha; };\n"
-        "#define S(u, p) rsx_tex[u].Sample(rsx_samp[u], (p))\n"
-        "#define L(p, lod) rsx_tex[0].SampleLevel(rsx_samp[0], (p), (lod))\n"
-        "#define IP(t) (input.t * _rsx_inv_w(input.position))\n", nslots);
+        "#define S(u, p) %s.Sample(rsx_samp[u], (p))\n"
+        "#define L(p, lod) %s.SampleLevel(rsx_samp[0], (p), (lod))\n"
+        "#define IP(t) (input.t * _rsx_inv_w(input.position))\n",
+        nslots, cubes ? "rsx_tex##u" : "rsx_tex[u]", cubes ? "rsx_tex0" : "rsx_tex[0]");
     for (u32 u = 0; u < 16; u++) {
         if (!(units & (1u << u))) continue;
+        char tex[16];
+        snprintf(tex, sizeof tex, cubes ? "rsx_tex%u" : "rsx_tex[%u]", u);
+        if (cubes & (1u << u)) {
+            ENG_PS_PUT("float4 CU%u(float3 c) { return %s.Sample(rsx_samp[%u], c); }\n", u, tex, u);
+            continue;
+        }
         if (shadow && (shadow_mask & (1u << u))) {
             const rsx_fp_shadow_desc* d = &shadow[u];
             ENG_PS_PUT("float _cmp%u(float reference, float depth) { return (float)(%s); }\n"
                        "float4 _shadow%u(float3 c) {\n    float reference = saturate(c.z);\n", u, cmp[d->func & 7u], u);
             if (d->linear || d->unnormalized)
-                ENG_PS_PUT("    uint width, height; rsx_tex[%u].GetDimensions(width, height);\n"
-                           "    float2 size = float2(width, height);\n", u);
+                ENG_PS_PUT("    uint width, height; %s.GetDimensions(width, height);\n"
+                           "    float2 size = float2(width, height);\n", tex);
             ENG_PS_PUT(d->unnormalized ? "    float2 uv = c.xy / size;\n" : "    float2 uv = c.xy;\n");
             if (!d->linear)
-                ENG_PS_PUT("    return (float4)_cmp%u(reference, rsx_tex[%u].SampleLevel(rsx_samp[%u], uv, 0.0).r);\n}\n", u, u, u);
+                ENG_PS_PUT("    return (float4)_cmp%u(reference, %s.SampleLevel(rsx_samp[%u], uv, 0.0).r);\n}\n", u, tex, u);
             else {
                 ENG_PS_PUT("    float2 position = uv * size - 0.5;\n"
                            "    float2 base = floor(position), f = position - base;\n");
                 for (u32 tap = 0; tap < 4; tap++)
-                    ENG_PS_PUT("    float c%u = _cmp%u(reference, rsx_tex[%u].SampleLevel(rsx_samp[%u], (base + float2(%s, %s)) / size, 0.0).r);\n",
-                               tap, u, u, u, (tap & 1) ? "1.5" : "0.5", (tap & 2) ? "1.5" : "0.5");
+                    ENG_PS_PUT("    float c%u = _cmp%u(reference, %s.SampleLevel(rsx_samp[%u], (base + float2(%s, %s)) / size, 0.0).r);\n",
+                               tap, u, tex, u, (tap & 1) ? "1.5" : "0.5", (tap & 2) ? "1.5" : "0.5");
                 ENG_PS_PUT("    return (float4)lerp(lerp(c0, c1, f.x), lerp(c2, c3, f.x), f.y);\n}\n");
             }
             ENG_PS_PUT("float4 T%u(float4 c) { return _shadow%u(c.xyz); }\n"
                        "float4 TP%u(float4 c) { return _shadow%u(c.xyz / c.w); }\n", u, u, u, u);
         } else {
-            ENG_PS_PUT("float4 T%u(float4 c) { return rsx_tex[%u].Sample(rsx_samp[%u], c.xy); }\n"
-                       "float4 TP%u(float4 c) { return rsx_tex[%u].Sample(rsx_samp[%u], c.xy / c.w); }\n",
-                       u, u, u, u, u, u);
+            ENG_PS_PUT("float4 T%u(float4 c) { return %s.Sample(rsx_samp[%u], c.xy); }\n"
+                       "float4 TP%u(float4 c) { return %s.Sample(rsx_samp[%u], c.xy / c.w); }\n",
+                       u, tex, u, u, tex, u);
         }
-        ENG_PS_PUT("float4 SL%u(float2 c, float l) { return rsx_tex[%u].SampleLevel(rsx_samp[%u], c, l); }\n", u, u, u);
+        ENG_PS_PUT("float4 SL%u(float2 c, float l) { return %s.SampleLevel(rsx_samp[%u], c, l); }\n", u, tex, u);
     }
     ENG_PS_PUT("struct PSOutput {");
     for (u32 t = 0; t < p->targets; t++) ENG_PS_PUT(" float4 t%u : SV_TARGET%u;", t, t);
@@ -2374,7 +2398,9 @@ static u32 eng_pipeline_get(const rsx_vertex_layout_plan* layout,
         else if (srgb_output) why = "sRGB output";
         else if (gamma_units || expand_units) why = "gamma or sign-expanded fetches";
         else if (unnorm_mask) why = "unnormalised coordinates";
-        else if ((cube_mask | vol_mask) & sampled_units) why = "a cube or volume texture";
+        else if (vol_mask & sampled_units) why = "a volume texture";
+        else if ((cube_mask & sampled_units) != eng_native_cubes(p) || (eng_native_cubes(p) & shadow_mask))
+            why = "a cube texture where the program has none, or the other way round";
         if (why) {
             static u32 logs;
             if (PS3_LOG_FIRST(logs, 16))

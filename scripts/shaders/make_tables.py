@@ -52,11 +52,13 @@ def transcribe(path):
 def name_fragment(body, n_out):
     units = sorted(set(int(u) for u in re.findall(r'\bT(\d+)\(', body)))
     proj = sorted(set(int(u) for u in re.findall(r'\bTP(\d+)\(', body)))
-    if not units and not proj:
+    cube = sorted(set(int(u) for u in re.findall(r'\bCU(\d+)\(', body)))
+    if not units and not proj and not cube:
         return 'scene: %d target%s, no textures' % (n_out, 's' if n_out > 1 else '')
     name = 'scene: %d target%s' % (n_out, 's' if n_out > 1 else '')
     if units: name += ', units ' + ' '.join(map(str, units))
     if proj: name += ', projected ' + ' '.join(map(str, proj))
+    if cube: name += ', cube ' + ' '.join(map(str, cube))
     if 'discard' in body: name += ', alpha kill'
     return name
 

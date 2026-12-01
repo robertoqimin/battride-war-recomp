@@ -84,6 +84,8 @@ class Machine:
         if z is not None:                      # shadow comparison: 0 or 1 against base depth
             return [float(sat(z) > base[0])] * 4
         return base
+    def cube(self, unit, c):
+        return self.tex(unit, [c[0] + 1.9 * c[2], c[1] - 0.7 * c[2]])
     def ev(self, n):
         k = n[0]
         if k == 'num': return [float(n[1])]
@@ -101,7 +103,7 @@ class Machine:
             if re.fullmatch(r'in\d+', nm): return list(self.inp[nm])
             if nm == 'col': return [sat(x) for x in self.inp['col0']]
             if nm == 'input': return ('input',)
-            if nm in ('fp_constants', 'rsx_tex', 'rsx_samp'): return (nm,)
+            if nm in ('fp_constants', 'rsx_tex', 'rsx_cube', 'rsx_samp'): return (nm,)
             raise ValueError('id ' + nm)
         if k == 'swz':
             v = self.ev(n[1])
@@ -143,12 +145,16 @@ class Machine:
                 if meth == 'Sample': return self.tex(unit, self.ev(n[2][1]))
                 if meth == 'SampleLevel': return self.tex(unit, self.ev(n[2][1]), lod=self.ev(n[2][2])[0])
                 raise ValueError(meth)
+            if fn[0] == 'member' and fn[1][0] == 'index' and fn[1][1] == ('id', 'rsx_cube') and fn[2] == 'Sample':
+                return self.cube(int(fn[1][2][1]), self.ev(n[2][1]))
             if fn[0] == 'member' and fn[1][0] == 'id' and fn[1][1].startswith('rsx_vtex'):
                 return self.tex(100 + int(fn[1][1][8:]), self.ev(n[2][1]), lod=0.0)
             name = fn[1]
             args = [self.ev(a) for a in n[2]]
             if re.fullmatch(r'VT\d+', name):
                 return self.tex(100 + int(name[2:]), args[0][:2], lod=0.0)
+            m = re.fullmatch(r'CU(\d+)', name)
+            if m: return self.cube(int(m.group(1)), bc(args[0], 3))
             if name == 'vp_mul1': return [vmul(args[0][0], args[1][0])]
             if name == 'vp_mul':
                 a, b = lanes2(*args); return [vmul(x, y) for x, y in zip(a, b)]
