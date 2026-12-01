@@ -176,6 +176,19 @@ class Deciding(unittest.TestCase):
         self.assertEqual(t.native_result(good + "[native-draw] the shader for 'x' did not build:")['verdict'], 'SHADER FAILED TO BUILD')
         self.assertIn('native: x mission 1: partly translated', t.report({'native': {'x mission 1': dict(some, stage='STG04')}}))
 
+    def test_native_collects_what_is_missing(self):
+        log = ('[native-shaders] 20000 draws: vertex 19874 native; pixel 19874 native, 126 by translation (00000000000000a3 126)\n'
+               '[native-shaders] vertex by translation: 00000000000000b2 126\n')
+        self.assertEqual(t.native_result(log)['programs'], {'00000000000000a3': 126, 'vp 00000000000000b2': 126})
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / 'dump').mkdir()
+            (d / 'dump/pipe7.fp.txt').write_text('location 0\nfp 00000000000000a3\nvp 00000000000000b1\n')
+            with mock.patch.object(t, 'table_programs', return_value=(set(), {'00000000000000b1'})):
+                r = t.mission_result('native', d, d, log, 'ok')
+            self.assertEqual(r['collected'], [['00000000000000a3'], []])
+            self.assertIn('RSX_ENGINE_SHADER_DUMP=%s' % (d / 'dump'), t.mission_env('native', d))
+
     def test_native_programs_drawn(self):
         log = ('[native-shaders] first draw: pixel 00000000000000a3\n[native-shaders] first draw: vertex 00000000000000b1\n'
                '[native-shaders] pixel by program: 00000000000000a3 7; 00000000000000a4 12\n'

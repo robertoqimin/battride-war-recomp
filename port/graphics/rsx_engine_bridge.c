@@ -136,6 +136,7 @@ typedef struct {
     u8 fixed;
     u16 tex_used;           /* units the pixel program samples */
     u64 fp_hash;            /* eng_fp_debug_hash of the guest fragment program */
+    u64 vp_hash;            /* the guest vertex program's, as in the dump; 0 = none */
     u16 native;             /* 1 + its kEngNativePrograms index, 0 = by translation */
     u16 native_vs;          /* 1 + its kEngNativeVertexPrograms index, 0 = by translation */
 } eng_pipeline;
@@ -2125,6 +2126,7 @@ static int eng_native_vs(char* out, size_t cap, const eng_native_vertex_program*
 
 /* The last pipeline eng_pipeline_get returned: 1 + its native program, or 0. */
 static u16 s_last_native, s_last_native_vs;
+static u64 s_last_vp_hash;
 
 /* " <hash> <draws>;" for every native program drawn, in one message: a line
  * printed in pieces gets other threads' messages inside it. */
@@ -2153,7 +2155,14 @@ static void eng_native_shader_stats(u64 fp_hash)
     if (!on || !fp_hash) return;
     static u32 by_program[ENG_NATIVE_PROGRAMS + 1], by_vertex[ENG_NATIVE_VERTEX_PROGRAMS + 1], draws, vs_native;
     static unsigned char seen[ENG_NATIVE_PROGRAMS + 1], seen_vs[ENG_NATIVE_VERTEX_PROGRAMS + 1];
-    static u64 tr_hash[48];
+    static u64 tr_hash[48], tv_hash[48];
+    static u32 tv_count[48], tv_n;
+    if (!s_last_native_vs) {
+        u32 i = 0;
+        while (i < tv_n && tv_hash[i] != s_last_vp_hash) i++;
+        if (i == tv_n && tv_n < 48) { tv_hash[tv_n] = s_last_vp_hash; tv_count[tv_n++] = 0; }
+        if (i < tv_n) tv_count[i]++;
+    }
     if (s_last_native_vs) {
         const u32 v = s_last_native_vs - 1u;
         vs_native++;
@@ -2183,11 +2192,13 @@ static void eng_native_shader_stats(u64 fp_hash)
     for (u32 i = 0; i < tr_n; i++)
         fprintf(stderr, "%s %016llx %u", i ? ";" : " (", (unsigned long long)tr_hash[i], tr_count[i]);
     fprintf(stderr, "%s\n", tr_n ? ")" : "");
+    for (u32 i = 0; i < tv_n; i++)
+        fprintf(stderr, "[native-shaders] vertex by translation: %016llx %u\n", (unsigned long long)tv_hash[i], tv_count[i]);
     eng_native_list("pixel", by_program, ENG_NATIVE_PROGRAMS, 0);
     eng_native_list("vertex", by_vertex, ENG_NATIVE_VERTEX_PROGRAMS, 1);
     memset(by_program, 0, sizeof by_program);
     memset(by_vertex, 0, sizeof by_vertex);
-    draws = tr_n = vs_native = 0;
+    draws = tr_n = tv_n = vs_native = 0;
 }
 
 /* The pipeline for this draw, built once per distinct key. A negative result
@@ -2410,6 +2421,7 @@ static u32 eng_pipeline_get(const rsx_vertex_layout_plan* layout,
             *out_fp_hash = g.pipelines[i].fp_hash;
             s_last_native = g.pipelines[i].native;
             s_last_native_vs = g.pipelines[i].native_vs;
+            s_last_vp_hash = g.pipelines[i].vp_hash;
             return g.pipelines[i].handle;
         }
     if (g.n_pipelines >= ENG_MAX_PIPELINES) return 0;
@@ -2492,16 +2504,21 @@ static u32 eng_pipeline_get(const rsx_vertex_layout_plan* layout,
      * RSX_ENGINE_PASS_DUMP's index names, and a guest fragment program's own
      * ucode as .fp.bin with its address and debug hash (the value
      * RSX_FP_DEBUG, RSX_ENGINE_SKIP_FP and RSX_ENGINE_REGDUMP_FP take) in
-     * .fp.txt. A failed pipeline is pipe0. */
+     * .fp.txt. A failed pipeline is pipe0. With the native shaders on, only
+     * the programs the tables do not have: one in the tables that fell back
+     * for its state would give its program a second, different body. */
     {
         const char* dir = getenv("RSX_ENGINE_SHADER_DUMP");
-        if (dir && *dir) {
+        const int only_missing = eng_native_shaders_on();
+        const int dump_ps = !only_missing || (!fixed && fp_hash && eng_native_find(fp_hash) == ENG_NATIVE_PROGRAMS);
+        const int dump_vs = !only_missing || (!fixed && vp_hash && eng_native_vertex_find(vp_hash) == ENG_NATIVE_VERTEX_PROGRAMS);
+        if (dir && *dir && (dump_ps || dump_vs)) {
             char path[1024];
             FILE* f;
             snprintf(path, sizeof path, "%s/pipe%u.vs.hlsl", dir, handle);
-            if ((f = fopen(path, "w"))) { fputs(s_vs_hlsl, f); fclose(f); }
+            if (dump_vs && (f = fopen(path, "w"))) { fputs(s_vs_hlsl, f); fclose(f); }
             snprintf(path, sizeof path, "%s/pipe%u.ps.hlsl", dir, handle);
-            if ((f = fopen(path, "w"))) { fputs(s_ps_hlsl, f); fclose(f); }
+            if (dump_ps && (f = fopen(path, "w"))) { fputs(s_ps_hlsl, f); fclose(f); }
             if (!fixed && fp_uc && fp_size) {
                 u32 fp_loc = 0;
                 const u32 fp_off = rsx_dsp_fragment_program(&g.rsx, &fp_loc);
@@ -2527,11 +2544,13 @@ static u32 eng_pipeline_get(const rsx_vertex_layout_plan* layout,
 
     g.pipelines[g.n_pipelines].key = key;
     g.pipelines[g.n_pipelines].fp_hash = fp_hash;
+    g.pipelines[g.n_pipelines].vp_hash = fixed ? 0 : vp_hash;
     g.pipelines[g.n_pipelines].native = (u16)(native < ENG_NATIVE_PROGRAMS ? native + 1u : 0u);
     g.pipelines[g.n_pipelines].native_vs =
         (u16)(native_vs < ENG_NATIVE_VERTEX_PROGRAMS ? native_vs + 1u : 0u);
     s_last_native = g.pipelines[g.n_pipelines].native;
     s_last_native_vs = g.pipelines[g.n_pipelines].native_vs;
+    s_last_vp_hash = g.pipelines[g.n_pipelines].vp_hash;
     g.pipelines[g.n_pipelines].handle = handle;
     g.pipelines[g.n_pipelines].fixed = (u8)fixed;
     g.pipelines[g.n_pipelines].tex_used =

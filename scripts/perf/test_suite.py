@@ -219,6 +219,7 @@ def shaders_result(folder, tree, ended='ok'):
 NATIVE_LINE = re.compile(r'\[native-shaders\] (\d+) draws: vertex (\d+) native; pixel (\d+) native, (\d+) by translation(?: \(([^)]*)\))?')
 
 
+NATIVE_VERTEX = re.compile(r'\[native-shaders\] vertex by translation: ([0-9a-f]{16}) (\d+)')
 NATIVE_PROGRAMS = re.compile(r'\[native-shaders\] (pixel|vertex) by program: ([0-9a-f; ]+)')
 NATIVE_FIRST = re.compile(r'\[native-shaders\] first draw: (pixel|vertex) ([0-9a-f]{16})')
 
@@ -243,6 +244,8 @@ def native_result(log, ended='ok'):
         # The list is printed in pieces: another thread's message can land inside it.
         for h, n in re.findall(r'\b([0-9a-f]{16}) (\d+)', m.group(5) or ''):
             programs[h] = programs.get(h, 0) + int(n)
+    for h, n in NATIVE_VERTEX.findall(log):
+        programs['vp ' + h] = programs.get('vp ' + h, 0) + int(n)
     failed = log.count('did not build')
     if failed:
         verdict = 'SHADER FAILED TO BUILD'
@@ -479,7 +482,8 @@ def mission_env(part, d):
     if part == 'shaders':
         return ['PORT_NATIVE_SHADERS=0', 'RSX_ENGINE_SHADER_DUMP=%s' % (d / 'dump')]
     if part == 'native':        # PORT_NATIVE_DEBUG=0: the counts, without the solid colour
-        return ['PORT_NATIVE_PASS=hud', 'PORT_NATIVE_3D=draw', 'PORT_NATIVE_SHADERS=1', 'PORT_NATIVE_DEBUG=0']
+        return ['PORT_NATIVE_PASS=hud', 'PORT_NATIVE_3D=draw', 'PORT_NATIVE_SHADERS=1', 'PORT_NATIVE_DEBUG=0',
+                'RSX_ENGINE_SHADER_DUMP=%s' % (d / 'dump')]     # only the programs the tables do not have
     return ['PORT_PPU_NATIVE=check']
 
 
@@ -487,7 +491,11 @@ def mission_result(part, tree, d, log, ended):
     if part == 'shaders':
         return shaders_result(d / 'dump', tree, ended)
     if part == 'native':
-        return native_result(log, ended)
+        r = native_result(log, ended)
+        frag, vert = dumped_programs(d / 'dump')
+        have_f, have_v = table_programs(tree)
+        r['collected'] = [sorted(frag - have_f), sorted(vert - have_v)]
+        return r
     return check_result(log, ended)
 
 
@@ -506,7 +514,7 @@ def run_missions(part, trees, out, save, missions, seconds, tutorial, say):
                 continue
             ready()
             d.mkdir(parents=True, exist_ok=True)
-            if part == 'shaders':
+            if part in ('shaders', 'native'):
                 # this boot's only: the names are pipeline numbers
                 (d / 'dump').mkdir(exist_ok=True)
                 for f in (d / 'dump').glob('pipe*'):
