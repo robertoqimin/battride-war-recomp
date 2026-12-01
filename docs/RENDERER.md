@@ -454,7 +454,25 @@ comparação pixel a pixel).
 O transcritor e o conferidor liam só a primeira gravação de cada bloco. Nenhum bloco dos dumps grava duas vezes, mas
 agora os dois leem todas e recusam o que não entendem (`stores`). As tabelas têm **90 programas de fragmento e 38 vertex
 programs**: todos os programas dos dumps, sem mudança nos anteriores. O teste de compilação inclui os vertex
-programs. Testes sem jogo passam nas duas edições. Falta ver os dois no jogo.
+programs. Testes sem jogo passam nas duas edições.
+
+Conferência no jogo (missões 3 e 10, 200 s de luta, uma partida por missão e edição):
+
+| Edição | Missão | Desenhos | Pixel pela tradução | Vértice pela tradução |
+|---|---|---|---|---|
+| Normal | 3 | 4.120.000 | 0 | 0 |
+| Normal | 10 | 2.740.000 | 101 | 0 |
+| Premium | 3 | 4.300.000 | 0 | 0 |
+| Premium | 10 | 2.560.000 | 0 | 0 |
+
+Nenhum shader nativo falhou ao compilar. Na missão 10, o vértice pela tradução era 141 (normal) e 101 (Premium) com
+lutas mais curtas. O log não conta os desenhos de cada programa nativo, então o zero não prova que os dois programas
+foram usados: é indício forte para o `528d62339af551cc` (apareceu nas duas partidas anteriores da missão 10) e mais
+fraco para o `459b7959ae789c49` (apareceu em três das quatro anteriores da missão 3, de 24 a 74 desenhos). As imagens
+do início das lutas não mostram defeito visível; não mostram esses dois programas em particular.
+
+As lutas longas acharam um programa de fragmento novo, `dcca0b5015fdf024` (missão 10, edição normal, 101 desenhos).
+Não está em nenhum dump e segue pela tradução: falta coletar.
 
 ## Custo das etapas 3D, medido de novo (28/11)
 
@@ -492,6 +510,6 @@ shaders para o lado nativo não custou nada mensurável, e também não ganhou n
 4. Ligar a opção `PORT_NATIVE_PASS` no build por padrão, com o passe ainda escolhido em tempo de execução, depois de
    cobrir mais telas (galeria, loja, briefing) e o HUD de mais fases.
 5. Cena 3D: desenhar os lotes direto no backend, sem passar pelos métodos RSX (vértices pelo registro, como no 2D).
-6. Conferir os dois últimos programas no jogo (missões 3 e 10) e passar ao `make_tables.py` dumps das outras telas (`PORT_NATIVE_DEBUG` lista os programas que
-   ainda caem na tradução).
+6. Coletar o `dcca0b5015fdf024` (missão 10, luta longa) e passar ao `make_tables.py` dumps das outras telas
+   (`PORT_NATIVE_DEBUG` lista os programas que ainda caem na tradução). Contar no log os desenhos de cada programa nativo.
 7. Dar nomes e comentários aos materiais mais usados (o corpo transcrito é exato, mas os valores se chamam `vN`).
