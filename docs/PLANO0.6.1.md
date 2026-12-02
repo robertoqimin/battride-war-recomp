@@ -1492,8 +1492,8 @@ a parte mais longa e de maior risco, e quase não muda o fps (a thread de render
 > Menus, galeria, loja e preparação visitados nas duas edições sem nada na tradução; na missão da Rider Road, um
 > programa novo (`71a5e7b42d26b5bd`), coletado e posto nas tabelas (93 e 39); visto em uso nativo
 > nas duas edições.
-> 12 missões por edição com 200 s de luta: 5 programas novos (missões 6, 9 e 12), coletados e transcritos, fora das
-> tabelas; nada mais pela tradução.
+> 12 missões por edição com 200 s de luta: 5 programas novos (missões 6, 9 e 12), coletados, transcritos e postos nas
+> tabelas (97 e 40) em 02/12; nada mais pela tradução.
 
 ### N4 (pontual): sair do modelo de máquina do PS3
 

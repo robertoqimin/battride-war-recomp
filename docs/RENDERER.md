@@ -604,7 +604,9 @@ ficaram paradas num menu e foram refeitas (abaixo); valem as refeitas.
 | as outras 9 | 0 | 0 |
 
 Cinco programas novos (4 de pixel, 1 de vértice), todos de lutas longas: com 75 s, as missões 9 e 12 davam zero. Os
-cinco transcrevem e passam no conferidor; ainda não estão nas tabelas. Nenhum shader falhou ao compilar.
+cinco transcrevem e passam no conferidor e entraram nas tabelas (02/12): **97 programas de fragmento e 40 vertex
+programs**, sem mudança nos anteriores; as duas edições foram recompiladas e os testes sem jogo passam. Ainda não
+foram vistos no jogo. Nenhum shader falhou ao compilar.
 
 A missão 1 da Premium parou na lista de técnicas do menu de pausa, e a missão 2 normal parou cerca de 76 s no fim:
 os dois menus oscilam um desenho (154/155, 124/125), e o `test_suite.py` só via pausa com a contagem exatamente igual.
@@ -616,7 +618,7 @@ refeitas lutaram (5,04 e 4,94 milhões de desenhos, nada pela tradução).
 1. Pegar também os métodos calculados (texturas, constantes de vértice) e os comandos da `libgcm`, para o mapa de
    material ficar completo.
 2. Mapear os campos de estado de render que a op5 grava no dispositivo (blend, alpha, depth, cull).
-3. Pôr nas tabelas os 5 programas das lutas longas. Cobrir mais telas (outras missões da Rider Road e da Crônica, outras fases) com `PORT_NATIVE_DEBUG`, escrevendo à mão os programas
+3. Ver no jogo os 5 programas das lutas longas (missões 6, 9 e 12). Cobrir mais telas (outras missões da Rider Road e da Crônica, outras fases) com `PORT_NATIVE_DEBUG`, escrevendo à mão os programas
    que caírem na tradução.
 4. Ligar a opção `PORT_NATIVE_PASS` no build por padrão, com o passe ainda escolhido em tempo de execução, depois de
    cobrir mais telas (galeria, loja, briefing) e o HUD de mais fases.
