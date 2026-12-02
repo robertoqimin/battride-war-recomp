@@ -56,8 +56,8 @@ begin
   if (CurPageID = wpSelectDir) and (Length(WizardDirValue) > MaxPath) then
   begin
     MsgBox(Format('This folder is %d characters long; the game''s build needs at most %d, because of Windows'' ' +
-                  '260-character path limit. Choose a shorter one, for example C:\Games\BattrideWarRecomp.',
-                  [Length(WizardDirValue), MaxPath]), mbError, MB_OK);
+                  '260-character path limit. Choose a shorter one, for example C:\Games\BattrideWarRecomp.', [
+                  Length(WizardDirValue), MaxPath]), mbError, MB_OK);   { ISCC takes a line that starts with [ as a section }
     Result := False;
   end;
 end;
