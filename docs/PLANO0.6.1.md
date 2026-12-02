@@ -1165,6 +1165,22 @@ treinado do mesmo jeito (5 minutos), e o pacote escolhe pelo hash do EBOOT (o `p
 
 ### E5: testes (1 a 2 dias)
 
+> **Primeira rodada, 02/12** (configuração padrão do jogador, save copiado; o som do jogo gravado com `AUDIO_WAV`).
+>
+> - **Menu "Custom Soundtrack"** (Opções e preparação da missão): abre com a playlist "PREMIUM TV SOUND" ativa e as
+>   vazias; criar uma playlist (dramática ou simples), escolher uma música da lista PREMIUM TV SOUND para "normal" e a
+>   prévia funcionam (a prévia abre `ORG_KUG_1.msf`, sem erro). A opção CUSTOM (músicas do HD) mostra a lista vazia e
+>   volta sem travar. Nenhuma função do PS3 faltando no log.
+> - **Missões 5 (STG02), 1 (STG04) e 3 (STG13), 120 s de luta, nas duas edições:** a Premium toca a música da série
+>   no lugar do tema de chefe (missão 1: `PREMIUM/ORG_KRW_2` contra `BGM/MIS_EVENT_BATTLE_BOSS` na normal) e mantém
+>   a do estágio nas outras situações (STG02 e STG13 iguais à normal). Antes, na Rider Road, tocou `ORG_BLD_1`.
+> - **Som presente nas 6 partidas:** fora os ~32 s da abertura, nenhum segundo em silêncio, nenhum valor inválido
+>   (NaN ou acima de 1,0); volume mediano 0,10–0,11 em todas, menos a missão 1 da Premium, 0,17 (a música cantada).
+> - **Edição normal:** as mesmas músicas de estágio e o mesmo som; nenhuma regressão vista.
+>
+> **Falta:** ver se uma playlist mudada vale dentro da missão (a escolha do teste não foi jogada) e a sessão de 30
+> minutos. Ninguém ouviu: a medida é o volume do som gravado.
+
 - O código novo do menu "Custom Soundtrack" nunca rodou no port: pode pedir HLE (por exemplo, leitura da lista de
   músicas) que ainda não existe.
 - STG02 e o primeiro estágio de cada capítulo, com as músicas originais tocando; a sessão de 30 minutos.
