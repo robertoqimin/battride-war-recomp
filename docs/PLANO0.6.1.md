@@ -901,7 +901,7 @@ Os tempos esperados são estimativas e ainda não foram medidos.
 
 ### U6: primeira compilação mais curta, com `-O1` no código frio (1–2 dias) [precisa medir]
 
-> **Medido em 02/12; código pronto, desligado por padrão (`PORT_PPU_COLD_OPT`, vazio = `-O2`).**
+> **Adotado em 02/12: `-O1` nos chunks frios por padrão (`PORT_PPU_COLD_OPT`; vazio volta ao `-O2`).**
 >
 > - **Quente e frio:** `PORT_PROFILE` nas 12 missões do Free Mission (edição normal, 90 s de luta cada). Uma função
 >   é quente se passa de 0,01% da thread principal em alguma missão: 736 funções (`recompile.json`,
@@ -916,8 +916,11 @@ Os tempos esperados são estimativas e ainda não foram medidos.
 > - **Fps** (STG02, cinco rodadas intercaladas, sem PGO): pior 5 s 53,24 (`-O2`) contra 53,16 (`-O1`), média 57,9
 >   contra 58,2: **empate**.
 >
-> Não testado: a Premium com a opção, e outras fases além das 12 missões e da STG02. Ligar muda o codegen dos frios
-> e pede retreinar o PGO (U4).
+> - **Premium:** os 86 frios caem de 1.396 s para 982 s; o código traduzido inteiro, de 3.253 s para 2.840 s (13%).
+>   Compila e passa nos testes sem jogo; **ainda não foi jogada com a opção.**
+>
+> Não testado: outras fases além das 12 missões e da STG02. A opção muda o codegen dos frios: o PGO precisa ser
+> retreinado na montagem (U4).
 
 A U1 a U5 cuidam das atualizações; esta ataca a primeira instalação. Quase todo o tempo está nos 84 arquivos PPU
 traduzidos, compilados com `-O2`, mas o profile mostra que o tempo de CPU do jogo se concentra em poucos chunks (015,
