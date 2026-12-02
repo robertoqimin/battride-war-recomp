@@ -572,6 +572,26 @@ if(PORT_HOT_PPU_O3 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     endforeach()
 endif()
 
+# U6 (docs/PLANO0.6.1.md): the PPU chunks no profiled mission spends time in compile with
+# PORT_PPU_COLD_OPT instead of -O2. They are most of the first build's time and almost none of
+# the game's. The hot ones come from recompile.json (chunk_anchors "hot": a function in each chunk
+# that the profiles of the twelve Free Missions saw; port_chunks.cmake, PORT_CHUNKS_HOT); the
+# chunks the port tunes stay at their own level whatever the list says. Empty: all at -O2.
+set(PORT_PPU_COLD_OPT "" CACHE STRING "Optimisation for the cold PPU chunks, for example -O1 (empty: -O2)")
+if(PORT_PPU_COLD_OPT AND DEFINED PORT_CHUNKS_HOT AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    set(port_keep ${PORT_CHUNKS_HOT} ${PORT_CHUNKS_FAST_MEMORY} ${PORT_CHUNKS_DRAW} ${PORT_CHUNK_HOT_O3}
+        ${PORT_CHUNK_FLAGS_UNIT} ${PORT_CHUNK_NATIVE_LOOKUP} ${PORT_CHUNK_PAIR_TEST} ${PORT_CHUNK_FRAME_LIMITER}
+        ${PORT_CHUNK_ENGINE_COMMANDS} ${PORT_CHUNK_DRAW_FLUSH} ${PORT_CHUNK_GCM_FLUSH})
+    set(port_cold 0)
+    foreach(source IN LISTS RECOMP_SOURCES)
+        if(source MATCHES "ppu_recomp_([0-9]+)\\.cpp$" AND NOT CMAKE_MATCH_1 IN_LIST port_keep)
+            set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS ${PORT_PPU_COLD_OPT})
+            math(EXPR port_cold "${port_cold} + 1")
+        endif()
+    endforeach()
+    message(STATUS "Cold PPU chunks: ${port_cold} at ${PORT_PPU_COLD_OPT}")
+endif()
+
 # Memory helpers dominate the busy PPU thread's combat profile. Apply the
 # guarded inline paths only to profiled chunks, avoiding growth in cold code.
 option(PORT_PPU_FAST_MEMORY "Inline guarded PPU memory accesses in hot chunks" ON)

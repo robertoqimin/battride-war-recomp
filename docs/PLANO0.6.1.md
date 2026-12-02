@@ -901,6 +901,24 @@ Os tempos esperados são estimativas e ainda não foram medidos.
 
 ### U6: primeira compilação mais curta, com `-O1` no código frio (1–2 dias) [precisa medir]
 
+> **Medido em 02/12; código pronto, desligado por padrão (`PORT_PPU_COLD_OPT`, vazio = `-O2`).**
+>
+> - **Quente e frio:** `PORT_PROFILE` nas 12 missões do Free Mission (edição normal, 90 s de luta cada). Uma função
+>   é quente se passa de 0,01% da thread principal em alguma missão: 736 funções (`recompile.json`,
+>   `chunk_anchors.hot`), em 31 chunks; os outros 53 nunca passam de 0,05% numa missão e somam no máximo 0,06%.
+>   Os nomes da Premium (735) foram achados pelo corpo das funções, com os números ignorados: mesmo endereço,
+>   +0x1880, +0x1878, ou o igual mais perto; sete por semelhança (94–99,8%); uma (0,021%) ficou sem par. Na Premium
+>   são os mesmos 31 chunks quentes, e 86 frios. O `generate.py` grava `PORT_CHUNKS_HOT`; o CMake põe a opção nos
+>   chunks fora dela e fora dos que o port ajusta.
+> - **Tempo de compilação** (um job, `.ninja_log`): os 53 frios caem de 898 s para 627 s com `-O1` (30% menos); o
+>   código traduzido inteiro, de 2.735 s para 2.464 s, **10% (271 s)**. Isolados, dois chunks frios deram `-O1` 58% e
+>   `-Og` 30% do tempo do `-O2` (044: 76, 44 e 22 s; 035: 59, 34 e 18 s). Executável 1,8 MB maior.
+> - **Fps** (STG02, cinco rodadas intercaladas, sem PGO): pior 5 s 53,24 (`-O2`) contra 53,16 (`-O1`), média 57,9
+>   contra 58,2: **empate**.
+>
+> Não testado: a Premium com a opção, e outras fases além das 12 missões e da STG02. Ligar muda o codegen dos frios
+> e pede retreinar o PGO (U4).
+
 A U1 a U5 cuidam das atualizações; esta ataca a primeira instalação. Quase todo o tempo está nos 84 arquivos PPU
 traduzidos, compilados com `-O2`, mas o profile mostra que o tempo de CPU do jogo se concentra em poucos chunks (015,
 021 e 029 somam boa parte do `runTaskMain`, Parte 2).

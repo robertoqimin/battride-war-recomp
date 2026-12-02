@@ -73,11 +73,13 @@ class GenerateCacheTests(unittest.TestCase):
         (ppu / 'ppu_recomp_000.cpp').write_text('void func_00000100(ppu_context* ctx) {\n}\n')
         (ppu / 'ppu_recomp_001.cpp').write_text('void func_00000200(ppu_context* ctx) {\n    ctx->lr = 0x00000208;\n'
                                                 '    func_00000300(ctx);\n}\nvoid func_00000400(ppu_context* ctx) {\n}\n')
-        where = g.chunk_map(ppu, {'native_lookup': 'func_00000400', 'fast_memory': ['func_00000100', 'func_00000200']})
+        where = g.chunk_map(ppu, {'native_lookup': 'func_00000400', 'fast_memory': ['func_00000100', 'func_00000200'],
+                                  'hot': ['func_00000400']})
         self.assertEqual(where, {'func_00000100': '000', 'func_00000200': '001', 'func_00000400': '001'})
         text = (ppu / 'port_chunks.cmake').read_text()
         self.assertIn('set(PORT_CHUNK_NATIVE_LOOKUP "001")', text)
         self.assertIn('set(PORT_CHUNKS_FAST_MEMORY "000;001")', text)
+        self.assertIn('set(PORT_CHUNKS_HOT "001")', text)
         self.assertIn('set(PORT_CHUNK_OF_func_00000200 "001")', text)
         with self.assertRaises(RuntimeError):
             g.chunk_map(ppu, {'native_lookup': 'func_DEADBEEF'})

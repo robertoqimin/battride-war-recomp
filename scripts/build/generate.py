@@ -76,7 +76,7 @@ CHUNK_VARS = {'native_lookup': 'PORT_CHUNK_NATIVE_LOOKUP', 'pair_test': 'PORT_CH
               'hot_o3': 'PORT_CHUNK_HOT_O3', 'flags_unit': 'PORT_CHUNK_FLAGS_UNIT',
               'fast_memory': 'PORT_CHUNKS_FAST_MEMORY', 'draw': 'PORT_CHUNKS_DRAW',
               'engine_commands': 'PORT_CHUNK_ENGINE_COMMANDS', 'draw_flush': 'PORT_CHUNK_DRAW_FLUSH',
-              'gcm_flush': 'PORT_CHUNK_GCM_FLUSH'}
+              'gcm_flush': 'PORT_CHUNK_GCM_FLUSH', 'hot': 'PORT_CHUNKS_HOT'}
 
 def edition_for(spec, digest):
     """The recompile.json edition whose decrypted EBOOT has this SHA-256, or None."""
