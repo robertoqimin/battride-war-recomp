@@ -978,6 +978,24 @@ Os tarballs de fontes existem para cumprir as licenças dos binários de terceir
 
 ### S1: cortar o pacote atual, sem mudar o design (dias)
 
+> **Medido no AppImage 0.6.0 (02/12; 800 MB descompactado, 235 MB o arquivo).** `usr/toolchain` 539 MB, `usr/lib`
+> 212 MB, `share` 31 MB, `bin` 9 MB. O `ffmpeg`/`ffprobe` do Ubuntu puxam 175 bibliotecas de `usr/lib` (197 MB);
+> **100 delas, 123 MB, só eles usam** (x265 16 MB, codec2 15, libavcodec 15, lapack 8, aom 5, a voz do flite em quatro
+> arquivos de 4–5 MB, vpx, gfortran, gnutls...). O resto do `usr/lib` (89 MB) é do launcher e do Python.
+>
+> **O que o jogo pede do FFmpeg** (`sail_decoder.hpp`, só vídeo, `-an`): o disco tem um filme,
+> `movie/TAISEN_130220.pam`, H.264 High 1280×720 a 29,97 em MPEG-PS, 135 s. Bastam o demuxer `mpegps`, o parser e o
+> decodificador `h264`, o `swscale` para `rgba`/`argb`/`uyvy422`/`yuyv422`, o muxer `rawvideo` e os protocolos `file`
+> e `pipe`, e o `ffprobe` com o mesmo demuxer. Nada disso exige `--enable-gpl`.
+>
+> **Bug achado e corrigido (`5409d94`):** o port chamava o FFmpeg com `-fps_mode`, que só existe a partir do 5.1;
+> o AppImage leva o 4.4 do Ubuntu 22.04, que recusa a opção, então o filme não abria no AppImage desde a 0.5.0 (no
+> Windows o FFmpeg do MSYS2 é novo). O 7+ não tem mais o `-vsync`. Sem nenhuma das duas o `rawvideo`, que não tem
+> tempo, já passa todos os quadros: o filme inteiro saiu com o mesmo SHA-1 no 4.4 e no 9.0, com e sem a opção.
+>
+> **Falta:** compilar o FFmpeg mínimo (precisa das fontes do FFmpeg, não baixadas), a opção `--ffmpeg-dir` no
+> `build_appimage.py` (o do Windows já tem) e conferir o filme e o som no AppImage novo.
+
 1. **Medir antes de cortar.** Um script em `scripts/release/` soma o tamanho instalado por pacote do MSYS2
    (`pacman -Qi`, "Installed Size", com as dependências atribuídas a quem as puxou) e por diretório do stage. Rodar
    o mesmo no AppImage. A ordem dos itens abaixo depende desse resultado.
