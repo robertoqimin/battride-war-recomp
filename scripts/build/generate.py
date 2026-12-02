@@ -22,6 +22,16 @@ def run(args, **kwargs):
 # address of the call that follows it (recompile.json, arena_hook_return).
 # Only the address is kept here, so the repository holds no translated game code.
 
+def lf_line_ends(ppu):
+    """The lifter writes its sources in text mode, so on Windows they end lines
+    with CRLF. The hooks below match whole lines ('loc_X:', 'void f(...) {\\n'),
+    so they get the same LF sources on every system."""
+    for path in sorted(ppu.glob('ppu_recomp*')):
+        data = path.read_bytes()
+        if b'\r\n' in data:
+            path.write_bytes(data.replace(b'\r\n', b'\n'))
+
+
 def hook_graphics_buffers(ppu, ret):
     marker = 'ctx->lr = %s;' % ret
     found = []
@@ -293,6 +303,7 @@ def main():
              '--functions', analysis / 'EBOOT.functions.json',
              '--hle-stubs', analysis / 'EBOOT.imports.json', '--output', ppu,
              '--jobs', args.jobs, '--chunk-lines', '80000'])
+        lf_line_ends(ppu)
         hook_graphics_buffers(ppu, edition['arena_hook_return'])
         # The hook reads and writes ctx; the register-locals lift keeps the
         # guest registers in C locals.
