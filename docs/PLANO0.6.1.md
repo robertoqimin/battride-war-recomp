@@ -1178,8 +1178,15 @@ treinado do mesmo jeito (5 minutos), e o pacote escolhe pelo hash do EBOOT (o `p
 >   (NaN ou acima de 1,0); volume mediano 0,10–0,11 em todas, menos a missão 1 da Premium, 0,17 (a música cantada).
 > - **Edição normal:** as mesmas músicas de estágio e o mesmo som; nenhuma regressão vista.
 >
-> **Falta:** ver se uma playlist mudada vale dentro da missão (a escolha do teste não foi jogada) e a sessão de 30
-> minutos. Ninguém ouviu: a medida é o volume do som gravado.
+> **Segunda rodada, 02/12: playlist mudada e sessão de 30 minutos, num só boot da Premium.** Uma playlist nova
+> ("dramática", "Kamen Rider Kuuga!" na situação normal) marcada como SET, depois a STG02 até 30 min de sessão
+> (1.810 s): a STG02, que com a playlist de fábrica toca `MIS_STAGE_01`, tocou `PREMIUM/ORG_KUG_1`. O jogo seguiu vivo
+> e em luta até o fim; 26 min de luta com som contínuo (volume mediano 0,17 a 0,20 por minuto). Os 96 s em silêncio
+> são a abertura e a tela da playlist, que não tem música. Memória do processo no fim: 692 MB (só esse valor; a
+> evolução não foi medida). No log, só os dois `cellMsgDialog Abort()` e o `cellSaveData` que aparecem em todas as
+> partidas das duas edições.
+>
+> **E5 feito**, com a ressalva de que ninguém ouviu: a medida é o volume do som gravado e os arquivos abertos.
 
 - O código novo do menu "Custom Soundtrack" nunca rodou no port: pode pedir HLE (por exemplo, leitura da lista de
   músicas) que ainda não existe.
