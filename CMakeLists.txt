@@ -576,8 +576,9 @@ endif()
 # PORT_PPU_COLD_OPT instead of -O2. They are most of the first build's time and almost none of
 # the game's. The hot ones come from recompile.json (chunk_anchors "hot": a function in each chunk
 # that the profiles of the twelve Free Missions saw; port_chunks.cmake, PORT_CHUNKS_HOT); the
-# chunks the port tunes stay at their own level whatever the list says. Empty: all at -O2.
-set(PORT_PPU_COLD_OPT "" CACHE STRING "Optimisation for the cold PPU chunks, for example -O1 (empty: -O2)")
+# chunks the port tunes stay at their own level whatever the list says. -O1 since 2026-12-02: the
+# first build about 10% shorter, fps unchanged (docs/PLANO0.6.1.md, U6). Empty: all at -O2.
+set(PORT_PPU_COLD_OPT "-O1" CACHE STRING "Optimisation for the cold PPU chunks (empty: -O2 like the rest)")
 if(PORT_PPU_COLD_OPT AND DEFINED PORT_CHUNKS_HOT AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     set(port_keep ${PORT_CHUNKS_HOT} ${PORT_CHUNKS_FAST_MEMORY} ${PORT_CHUNKS_DRAW} ${PORT_CHUNK_HOT_O3}
         ${PORT_CHUNK_FLAGS_UNIT} ${PORT_CHUNK_NATIVE_LOOKUP} ${PORT_CHUNK_PAIR_TEST} ${PORT_CHUNK_FRAME_LIMITER}
