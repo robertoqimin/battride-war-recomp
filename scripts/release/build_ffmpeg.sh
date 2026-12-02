@@ -20,19 +20,40 @@ work=$(mktemp -d); trap 'rm -rf -- "$work"' EXIT
 tar -xf "$src" -C "$work"
 cd "$work"/ffmpeg-*
 asm=--disable-x86asm
-command -v nasm >/dev/null && asm=
+nasm -v >/dev/null 2>&1 && asm=           # installed and allowed to run (Smart App Control may block it)
+# On MSYS2 configure is told it cross-compiles, so it never runs the test programs it builds:
+# Smart App Control (Windows 11, enforcing) blocks every freshly built unsigned .exe, and
+# configure then fails with "C compiler test failed". Nothing below runs ffmpeg.exe either.
+cross=
+[ -n "${MSYSTEM:-}" ] && cross="--enable-cross-compile --arch=x86_64 --target-os=mingw32"
 ./configure --prefix="$work/install" --disable-everything --disable-autodetect --disable-doc --disable-debug \
     --disable-shared --enable-static --disable-network --disable-avdevice --disable-swresample \
-    --enable-ffmpeg --enable-ffprobe --disable-ffplay $asm \
+    --enable-ffmpeg --enable-ffprobe --disable-ffplay $asm $cross \
     --enable-protocol=file,pipe --enable-demuxer=mpegps,h264 --enable-parser=h264 --enable-decoder=h264 \
     --enable-muxer=rawvideo --enable-encoder=rawvideo --enable-swscale \
     --enable-filter=scale,format,null,buffer,buffersink \
-    --extra-ldflags=-static-libgcc > "$work/configure.log"
-make -j"$jobs" > "$work/make.log"
+    --extra-ldflags=-static-libgcc > "$work/configure.log" || { tail -20 ffbuild/config.log >&2; exit 1; }
+bin2c=
+if [ -n "$cross" ]; then
+    # The build embeds fftools/resources with its own ffbuild/bin2c.exe, which Smart App Control blocks
+    # too: the same output (ffbuild/bin2c.c) from the Python that MSYS2 already runs.
+    cat > "$work/bin2c.py" <<'EOF'
+import sys
+data = open(sys.argv[1], 'rb').read()
+with open(sys.argv[2], 'w', newline='\n') as out:
+    out.write('const unsigned char ff_%s_data[] = { ' % sys.argv[3] + ''.join('0x%02x, ' % b for b in data) + '0x00 };\n')
+    out.write('const unsigned int ff_%s_len = %u;\n' % (sys.argv[3], len(data)))
+EOF
+    bin2c="BIN2C=python $work/bin2c.py"
+fi
+make -j"$jobs" ${bin2c:+"$bin2c"} > "$work/make.log"
 mkdir -p "$out"
 exe=; [ -e ffmpeg.exe ] && exe=.exe          # MSYS2
 for b in ffmpeg ffprobe; do cp "$b$exe" "$out/"; strip "$out/$b$exe"; done
 cp COPYING.LGPLv2.1 "$out/LICENSE"
 cp "$work/configure.log" "$out/"
-{ echo "source $(basename "$src") $(sha256sum "$src" | cut -d' ' -f1)"; "./ffmpeg$exe" -hide_banner -buildconf; } > "$out/BUILDINFO"
-echo "built $("./ffmpeg$exe" -version | head -1) -> $out"
+# The configure line from config.h rather than from ffmpeg -buildconf, which would run the binary.
+{ echo "source $(basename "$src") $(sha256sum "$src" | cut -d' ' -f1)"
+  echo "version $(cat VERSION 2>/dev/null || cat RELEASE)"
+  sed -n 's/^#define FFMPEG_CONFIGURATION "\(.*\)"$/configuration: \1/p' config.h; } > "$out/BUILDINFO"
+echo "built FFmpeg $(cat VERSION 2>/dev/null || cat RELEASE) -> $out"
