@@ -647,12 +647,37 @@ checagem do caminho antes de copiar. Os itens abaixo complementam o instalador o
 > - **Instalador:** `packaging/windows/installer.iss` e `scripts/release/build_windows_installer.py` (Inno Setup,
 >   sem administrador, `{localappdata}\Programs\BattrideWarRecomp`, recusa pasta acima de 130, atualização que
 >   esvazia só `app/` e `usr/`, desinstalação que pergunta pela pasta de dados com Não como padrão, LZMA2 sólido).
->   Testado com um ISCC falso (`tests/test_windows_installer.py`); falta o ISCC real, o ícone e os testes da
->   ROADMAP.
+>   Testado com um ISCC falso (`tests/test_windows_installer.py`) e, em 02/12, com o ISCC 6.7.3 real (abaixo);
+>   falta o ícone e os testes da ROADMAP.
 > - **Para a S1 no Windows:** o toolchain leva 963 MB descompactados de bibliotecas estáticas (`.a`): librsvg 172 MB,
 >   PyImath 89, openblas 59, as do clang, x265... Cortar pede saber de que pacote vem cada uma (pacman, no Windows).
 >   `--ffmpeg-dir` agora também vale com `--bundle` e tira o `ffmpeg` do MSYS2 (e o que só ele puxa) do pacote.
-> - **Na montagem:** `build_windows_package.py` ainda grava `'version': '0.6.0-windows'` no `package.json`.
+> - **Na montagem:** `build_windows_package.py` pede `--version` (o `package.json` diz `<versão>-windows`).
+>
+> **Pacote 0.6.1 montado e testado no Windows 11 em 02/12** (Ryzen 5 4600H, GTX 1650, 14 GB):
+>
+> - **Smart App Control em modo de bloqueio** recusou todo `.exe` novo sem assinatura (o configure do FFmpeg, o
+>   `bin2c.exe` dele, o `nasm` recém-instalado) e, a partir das 19:05, também o `libpython3.14.dll` e o `git.exe`
+>   do MSYS2, que antes rodavam: o veredito de reputação muda sem os arquivos mudarem. Com ele ligado, nem o pacote
+>   nem o build do jogador são confiáveis; o teste seguiu com o SAC desligado. Reforça a W2 e a W2.3.
+> - **FFmpeg da S1 no UCRT64** (`build_ffmpeg.sh`, 9.0.3 com nasm): 5 MB; o filme do disco sai em `argb` com o mesmo
+>   SHA-1 do FFmpeg 9.0.2 completo do MSYS2.
+> - **Tradução quebrada no Windows desde a M2:** o lifter grava os chunks em modo texto (CRLF no Windows) e o hook da
+>   paleta compara linhas inteiras: "palette hook: expected one loop from 0x005AAF38 to 0x005AB168". Corrigido no
+>   `generate.py` (chunks em LF logo depois do lifter).
+> - **PGO retreinado** no layout do importer (`C:\pgo061b`): 2 sessões, 96 perfis, GCC 16.2.0.
+> - **Tamanhos:** stage com 23.617 arquivos, o mais fundo com 112 caracteres; zip **501 MiB** (0.6.0: 742 MB);
+>   instalador **306 MB** (ISCC 6.7.3; o `installer.iss` tinha uma linha de `[Code]` começando com `[`, que o ISCC
+>   lia como seção).
+> - **Ponta a ponta pelo instalador** (`/VERYSILENT /CURRENTUSER /DIR=C:\bwr061`, sem administrador), dados em
+>   `C:\bwr061d`: importação com download do RPCS3, tradução e compilação com 3 jobs em **21 min**; os 84 chunks com
+>   perfil. O jogo rodou 4 min sem entrada: 14.220 quadros, média 16,67 ms, 3 acima de 33 ms, nenhuma função faltando.
+> - **PGO fora do build:** 34 avisos `-Wcoverage-mismatch`, todos no runtime do SDK (`ppu_hle.cpp`, `ppu_sysprx.cpp`,
+>   `ppu_fs.cpp`) e no `main` (código só do treino). O GCC põe o caminho do arquivo no checksum de linhas, e o SDK
+>   fica fora da pasta de build (`F:\...\stage061t` no treino, `C:\bwr061` no jogador). O perfil ainda é usado; só
+>   os chunks pesam no desempenho.
+> - **Falta:** o launcher GTK aberto de verdade (a sidebar), atualização sobre a 0.6.0 com os saves, o zip aberto
+>   sem extrair, a matriz W3 e a assinatura (W2).
 
 Do mais barato ao mais completo:
 
