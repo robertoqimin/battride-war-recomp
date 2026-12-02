@@ -917,7 +917,8 @@ Os tempos esperados são estimativas e ainda não foram medidos.
 >   contra 58,2: **empate**.
 >
 > - **Premium:** os 86 frios caem de 1.396 s para 982 s; o código traduzido inteiro, de 3.253 s para 2.840 s (13%).
->   Compila e passa nos testes sem jogo; **ainda não foi jogada com a opção.**
+>   Compila e passa nos testes sem jogo. Jogada na STG02 com a opção (120 s de luta): terminou normal, nenhum
+>   aviso novo no log, som em toda a luta (fora os 32 s da abertura). O fps da Premium não foi medido.
 >
 > Não testado: outras fases além das 12 missões e da STG02. A opção muda o codegen dos frios: o PGO precisa ser
 > retreinado na montagem (U4).
