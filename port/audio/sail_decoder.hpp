@@ -207,8 +207,11 @@ public:
     bool start(const std::string& path, const std::string& pixel, size_t frame_size) {
         if (!frame_size || frame_size > 4096u*2160u*4u) return false;
         if (!child.spawn({"ffmpeg", "-nostdin", "-v", "error", "-threads", "2", "-f", "mpeg", "-i", path,
+            // No -fps_mode/-vsync: FFmpeg 4.4 (the AppImage's) lacks the first and 7+ dropped the
+            // second, and rawvideo has no timestamps, so both already pass every frame through
+            // (the whole movie decodes byte for byte the same either way).
             "-map", "0:v:0", "-an", "-sn", "-dn", "-threads", "1", "-pix_fmt", pixel,
-            "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"})) return false;
+            "-f", "rawvideo", "pipe:1"})) return false;
         worker = std::thread([this, frame_size] {
             uint64_t index = 0;
             bool eof = false, partial = false;
