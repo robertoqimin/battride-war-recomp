@@ -14,7 +14,7 @@ import). The packages and every dependency come from the local pacman database.
 Without it, usr/toolchain/toolchain.json points at the local installation and at
 --python, and the package runs only on the computer that built it.
 
-usage: build_windows_package.py --stage <new dir> --sevenzip-dir <dir with 7z.exe and 7z.dll>
+usage: build_windows_package.py --stage <new dir> --version 0.6.1 --sevenzip-dir <dir with 7z.exe and 7z.dll>
        (--bundle [--ffmpeg-dir <dir>] | --python <python> --ffmpeg-dir <dir with ffmpeg.exe and ffprobe.exe>)
        [--pgo <profiles from scripts/perf/pgo_train.py>] [--toolchain C:/msys64/ucrt64] [--sdk ../ps3recomp]
 
@@ -35,6 +35,7 @@ import tarfile
 P = Path(__file__).resolve().parents[2]
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument('--stage', type=Path, required=True)
+ap.add_argument('--version', required=True, help='release version, e.g. 0.6.1 (package.json says <version>-windows)')
 ap.add_argument('--sevenzip-dir', type=Path, required=True)
 ap.add_argument('--ffmpeg-dir', type=Path, help='small static FFmpeg from scripts/release/build_ffmpeg.sh (with --bundle: instead of MSYS2\'s)')
 ap.add_argument('--python', type=Path, help='Python with the SDK tools\' requirements (without --bundle)')
@@ -243,7 +244,7 @@ for e in editions[1:]:
                          % (delta, editions[0]['title_id']))
     shutil.copy2(delta, S / 'app/discs' / delta.name)
     e['delta'] = 'discs/' + delta.name
-meta = {'version': '0.6.0-windows', 'cpu': 'built on the player computer, -march=native',
+meta = {'version': args.version + '-windows', 'cpu': 'built on the player computer, -march=native',
         'elf_sha256': edition['eboot_sha256'], 'sdk_commit': spec['sdk_commit'],
         'rpcs3': json.loads((P / 'packaging/windows/rpcs3-windows.json').read_text()),
         'codecs': {p.name: sha(p) for p in (P / 'firmware/dev_flash/sys/external').glob('*.pic')},

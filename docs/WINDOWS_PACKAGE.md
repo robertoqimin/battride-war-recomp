@@ -76,7 +76,7 @@ the original extracted disc under `game/` and the firmware codecs under
 
 ```bash
 export LC_ALL=C   # the script reads pacman's English field names
-python scripts/release/build_windows_package.py --stage ../BattrideWarRecomp \
+python scripts/release/build_windows_package.py --stage ../BattrideWarRecomp --version 0.6.0 \
     --sevenzip-dir "C:/Program Files/7-Zip" --bundle --pgo C:/pgo060/pgo
 python scripts/release/collect_windows_sources.py --package ../BattrideWarRecomp --out ../BattrideWarRecomp-v0.6.0-windows-sources.tar
 "/c/Program Files/7-Zip/7z.exe" a -tzip -mx=5 BattrideWarRecomp-v0.6.0-windows.zip ../BattrideWarRecomp
