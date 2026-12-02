@@ -477,6 +477,14 @@ Se o `ps3_indirect_call` passar de 1% do `runTaskMain`, troque a busca por uma t
 > maiores 49%. A maior tem 2,4%. O único grupo que se destaca são seis funções do chunk 021 (`005C8CE0`, `005C79B4`,
 > `005DCFF8`, `005C82BC`, `005DBB08`, `005C317C`), que somam 9,7%. As estimativas da M1 e da M2 ficaram para trás: a
 > `func_004B5120` tem 0,01% (já é nativa; a busca, 0,25%) e a `func_005B2930` não aparece.
+>
+> **As seis do chunk 021 já foram trabalhadas.** Quatro (`005C79B4`, `005C82BC`, `005C8CE0`, `005DCFF8`) já rodam na
+> forma reescrita (`vector_leaf`, adotada em 30/11); as outras duas (`005DBB08`, `005C317C`) estavam entre as 17
+> reescritas e não adotadas (empate). Dentro das reescritas o tempo é espera por memória: na `005C8CE0`, 55% das
+> amostras caem no `bswap` logo depois de uma leitura (a leitura que espera o dado), e três leituras somam 30% dela;
+> o laço interno percorre uma lista encadeada (`+0x30` até achar o bit em `+0x48C`), cada passo esperando o anterior.
+> Na `005C79B4`, metade é movimento de registradores e vetores. Não há transformação de código que tire essa espera
+> sem mudar a semântica; o melhor caso realista é ~1–2% da thread. **Não seguir por aqui.**
 
 Separe no sampler as amostras do `runTaskMain` que caem **fora** do código lifted: callbacks da GCM quando o command
 buffer enche, `sys_lwmutex`, `sys_lwcond`, leituras de arquivo. Tudo o que for síncrono e puder ser assíncrono é
