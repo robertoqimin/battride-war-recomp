@@ -457,6 +457,27 @@ Se o `ps3_indirect_call` passar de 1% do `runTaskMain`, troque a busca por uma t
 
 ### M8: tirar trabalho do host da thread principal [precisa rodar o jogo]
 
+> **Perfil de 02/12** (`PORT_PROFILE`, 1000 Hz de tempo de CPU, STG02, 100 s de luta, edição normal, Radeon
+> integrada, sem PGO, configuração padrão; 47.334 amostras do `runTaskMain`, que usou 90% de um núcleo; 58,0 fps de
+> média, pior 5 s 52,6). Comparado com o de 29/11:
+>
+> | | 29/11 | 02/12 |
+> |---|---|---|
+> | Código do jogo (funções `func_*`) | 70,6% | 71,4% |
+> | Leituras da memória do PS3 (`vm_read32/64`) | 7,7% + | 9,1% |
+> | Gravações (`vm_write32/64`, `stwcx`) | 7,5% | 7,1% |
+> | Chamadas indiretas | 1,9% (`ps3_indirect_call_impl`) | 1,0% (`icall_fast`, M6) |
+> | `func_005C79B4` | 5,7% | 2,3% |
+> | Limitador de quadros | 2,1% | 2,6% |
+>
+> **O que a M8 procurava quase não aparece:** HLE (0,5%), GCM (0,2%), `sys_lwmutex` (0,1%) e o relógio (1,3%). O
+> sampler conta só tempo de CPU: esperas não aparecem.
+>
+> **O tempo está espalhado.** O código do jogo são 958 funções: as 10 maiores somam 14%, as 30 maiores 28%, as 100
+> maiores 49%. A maior tem 2,4%. O único grupo que se destaca são seis funções do chunk 021 (`005C8CE0`, `005C79B4`,
+> `005DCFF8`, `005C82BC`, `005DBB08`, `005C317C`), que somam 9,7%. As estimativas da M1 e da M2 ficaram para trás: a
+> `func_004B5120` tem 0,01% (já é nativa; a busca, 0,25%) e a `func_005B2930` não aparece.
+
 Separe no sampler as amostras do `runTaskMain` que caem **fora** do código lifted: callbacks da GCM quando o command
 buffer enche, `sys_lwmutex`, `sys_lwcond`, leituras de arquivo. Tudo o que for síncrono e puder ser assíncrono é
 ganho direto.
