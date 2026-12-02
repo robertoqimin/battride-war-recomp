@@ -591,12 +591,32 @@ tradução em 7,3 milhões (normal) e 11,3 milhões (Premium), sem nada coletado
 
 Esta visita não cobre tudo: só uma missão da Rider Road, uma da Crônica e parte das listas da loja e das figuras.
 
+## As 12 missões com luta longa (01/12)
+
+As 12 missões nas duas edições, 200 s de luta, tabelas 93 e 39, coleta ligada: 87,3 milhões de desenhos. Duas partidas
+ficaram paradas num menu e foram refeitas (abaixo); valem as refeitas.
+
+| Missão | Normal | Premium |
+|---|---|---|
+| 9 | 3.077 de pixel: `298350562cc67bc5` | 6.897 de pixel: `298350562cc67bc5` |
+| 12 | 310 de pixel: `bac976fe701539be` | 315 de pixel (`bac976fe701539be`) e 4 do par `6c7eca33e67058a4` / vértice `6153c789f970b4ba` |
+| 6 | 0 | 132 de pixel: `18df302b2330969e` |
+| as outras 9 | 0 | 0 |
+
+Cinco programas novos (4 de pixel, 1 de vértice), todos de lutas longas: com 75 s, as missões 9 e 12 davam zero. Os
+cinco transcrevem e passam no conferidor; ainda não estão nas tabelas. Nenhum shader falhou ao compilar.
+
+A missão 1 da Premium parou na lista de técnicas do menu de pausa, e a missão 2 normal parou cerca de 76 s no fim:
+os dois menus oscilam um desenho (154/155, 124/125), e o `test_suite.py` só via pausa com a contagem exatamente igual.
+Agora aceita diferença de 1 (uma luta calma varia 2 ou mais) e fecha com X as telas abertas do menu de pausa. As duas
+refeitas lutaram (5,04 e 4,94 milhões de desenhos, nada pela tradução).
+
 ## Próximos passos
 
 1. Pegar também os métodos calculados (texturas, constantes de vértice) e os comandos da `libgcm`, para o mapa de
    material ficar completo.
 2. Mapear os campos de estado de render que a op5 grava no dispositivo (blend, alpha, depth, cull).
-3. Cobrir mais telas (outras missões da Rider Road e da Crônica, outras fases) com `PORT_NATIVE_DEBUG`, escrevendo à mão os programas
+3. Pôr nas tabelas os 5 programas das lutas longas. Cobrir mais telas (outras missões da Rider Road e da Crônica, outras fases) com `PORT_NATIVE_DEBUG`, escrevendo à mão os programas
    que caírem na tradução.
 4. Ligar a opção `PORT_NATIVE_PASS` no build por padrão, com o passe ainda escolhido em tempo de execução, depois de
    cobrir mais telas (galeria, loja, briefing) e o HUD de mais fases.
