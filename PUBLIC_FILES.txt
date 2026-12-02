@@ -20,6 +20,7 @@ docs/REQUIREMENTS.md
 docs/SAIL.md
 docs/WINDOWS.md
 docs/WINDOWS_PACKAGE.md
+docs/images/launcher.png
 include/port_frame_limiter.h
 include/port_icall_cache.h
 include/port_native_pass.h
