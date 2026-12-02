@@ -628,6 +628,32 @@ checagem do caminho antes de copiar. Os itens abaixo complementam o instalador o
 
 ### W1: o limite de 260 caracteres
 
+> **Preparado no Linux em 02/12, sem teste no Windows.**
+>
+> - **Medição** (`scripts/release/long_paths.py`, sobre o zip 0.6.0): 30.951 arquivos, o mais fundo com 124
+>   caracteres abaixo da pasta do pacote (`include/c++/16.2.0/ext/pb_ds/...`). Com o limite de 130 do importer
+>   (`WINDOWS_PACKAGE_PATH_MAX`) dava 255 de 259: cabia por 4.
+> - **Corte** (`build_windows_package.py`, `SKIP_DIRS` e `SKIP_PATTERN`): os headers do libclang e o `pb_ds` do C++,
+>   o manual do CMake, o `share/gir-1.0` (o PyGObject lê os typelibs), o tema `AdwaitaLegacy` (os 14 ícones do
+>   launcher estão no `Adwaita`), `idlelib` e `ensurepip`. No zip 0.6.0: 5.807 arquivos e 16 MB a menos; o mais
+>   fundo passa a 112 (folga de 16). Falta: o build completo e o launcher com o pacote cortado.
+> - **Build:** os caminhos de objeto ficam abaixo do limite: o importer já usa `.b`, `.b/port` e `.b/build`, e o
+>   CMake encurta sozinho (hash) os nomes acima de 250 no Windows. O mais longo é o de um bridge do port, em que a
+>   pasta de dados aparece duas vezes. **A junction automática (item 4) ficou de fora:** com os limites de 100 (dados)
+>   e 130 (pacote) e o instalador numa pasta curta, ela só ajudaria nomes de usuário acima de 63 letras, e mexeria
+>   no `resolve()` sem teste.
+> - **Zip não extraído:** o `.cmd` confere se o `pythonw.exe` e o `launcher.py` estão ao lado e, se não, mostra uma
+>   caixa ("extraia o zip primeiro") pelo PowerShell.
+> - **Instalador:** `packaging/windows/installer.iss` e `scripts/release/build_windows_installer.py` (Inno Setup,
+>   sem administrador, `{localappdata}\Programs\BattrideWarRecomp`, recusa pasta acima de 130, atualização que
+>   esvazia só `app/` e `usr/`, desinstalação que pergunta pela pasta de dados com Não como padrão, LZMA2 sólido).
+>   Testado com um ISCC falso (`tests/test_windows_installer.py`); falta o ISCC real, o ícone e os testes da
+>   ROADMAP.
+> - **Para a S1 no Windows:** o toolchain leva 963 MB descompactados de bibliotecas estáticas (`.a`): librsvg 172 MB,
+>   PyImath 89, openblas 59, as do clang, x265... Cortar pede saber de que pacote vem cada uma (pacman, no Windows).
+>   `--ffmpeg-dir` agora também vale com `--bundle` e tira o `ffmpeg` do MSYS2 (e o que só ele puxa) do pacote.
+> - **Na montagem:** `build_windows_package.py` ainda grava `'version': '0.6.0-windows'` no `package.json`.
+
 Do mais barato ao mais completo:
 
 1. **Medir de onde vem a profundidade.** Um script sobre o stage do pacote e sobre uma árvore de build lista os 50

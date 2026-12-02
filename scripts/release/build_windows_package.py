@@ -15,7 +15,7 @@ Without it, usr/toolchain/toolchain.json points at the local installation and at
 --python, and the package runs only on the computer that built it.
 
 usage: build_windows_package.py --stage <new dir> --sevenzip-dir <dir with 7z.exe and 7z.dll>
-       (--bundle | --python <python> --ffmpeg-dir <dir with ffmpeg.exe and ffprobe.exe>)
+       (--bundle [--ffmpeg-dir <dir>] | --python <python> --ffmpeg-dir <dir with ffmpeg.exe and ffprobe.exe>)
        [--pgo <profiles from scripts/perf/pgo_train.py>] [--toolchain C:/msys64/ucrt64] [--sdk ../ps3recomp]
 
 With --pgo the package carries GCC profiles that the player's build applies
@@ -36,7 +36,7 @@ P = Path(__file__).resolve().parents[2]
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument('--stage', type=Path, required=True)
 ap.add_argument('--sevenzip-dir', type=Path, required=True)
-ap.add_argument('--ffmpeg-dir', type=Path, help="FFmpeg for the movies (without --bundle, which takes MSYS2's)")
+ap.add_argument('--ffmpeg-dir', type=Path, help='small static FFmpeg from scripts/release/build_ffmpeg.sh (with --bundle: instead of MSYS2\'s)')
 ap.add_argument('--python', type=Path, help='Python with the SDK tools\' requirements (without --bundle)')
 ap.add_argument('--bundle', action='store_true', help='copy the MSYS2 toolchain, GTK and Python into the package')
 ap.add_argument('--pgo', type=Path, help='GCC profiles and profile.json from scripts/perf/pgo_train.py')
@@ -45,14 +45,21 @@ ap.add_argument('--sdk', type=Path, default=P.parent / 'ps3recomp')
 args = ap.parse_args()
 if args.bundle == bool(args.python):
     ap.error('give either --bundle or --python')
-if args.bundle == bool(args.ffmpeg_dir):
-    ap.error('--ffmpeg-dir goes with --python; --bundle takes FFmpeg from MSYS2')
+if args.python and not args.ffmpeg_dir:
+    ap.error('--python needs --ffmpeg-dir')
 # What the package needs from MSYS2 UCRT64; pacman adds their dependencies.
 BUNDLE = ('gcc', 'clang', 'lld', 'binutils', 'cmake', 'ninja', 'pkgconf', 'SDL2', 'vulkan-headers', 'glslang',
           'spirv-tools', 'python', 'python-capstone', 'python-pycryptodome', 'python-gobject', 'gtk4',
-          'libadwaita', 'adwaita-icon-theme', 'ffmpeg')
-# Not needed to build or to show the launcher.
-SKIP_DIRS = ('share/doc/', 'share/man/', 'share/info/', 'share/gtk-doc/', 'share/locale/')
+          'libadwaita', 'adwaita-icon-theme') + (() if args.ffmpeg_dir else ('ffmpeg',))
+# With --ffmpeg-dir (scripts/release/build_ffmpeg.sh, run in UCRT64) the package takes that small static FFmpeg
+# instead of MSYS2's, which pulls x265, aom, SVT-AV1 and the like into the bundle.
+# Not needed to build or to show the launcher. Besides the space, the deep ones would put the package's
+# longest path past Windows' 260 characters (docs/PLANO0.6.1.md, W1): libclang's and C++'s pb_ds headers, the
+# CMake manual, the GObject XML (the typelibs in lib/girepository-1.0 are what PyGObject reads) and the legacy
+# icon theme (every icon the launcher names is in Adwaita). Deepest path left: 112 characters below the package.
+SKIP_DIRS = ('share/doc/', 'share/man/', 'share/info/', 'share/gtk-doc/', 'share/locale/',
+             'include/clang/', 'include/clang-c/', 'share/cmake/Help/', 'share/gir-1.0/', 'share/icons/AdwaitaLegacy/')
+SKIP_PATTERN = re.compile(r'^include/c\+\+/[^/]+/ext/pb_ds/|^lib/python3\.\d+/(idlelib|ensurepip)/')
 S = args.stage.resolve()
 if S.exists():
     raise SystemExit('Choose a new stage directory; existing files are preserved.')
@@ -107,6 +114,9 @@ copy(args.sevenzip_dir / 'License.txt', S / 'usr/share/licenses/7zip/License.txt
 if args.ffmpeg_dir:
     for n in ('ffmpeg.exe', 'ffprobe.exe'):
         copy(args.ffmpeg_dir / n, S / 'usr/bin' / n)
+    for n in ('LICENSE', 'BUILDINFO', 'configure.log'):     # from scripts/release/build_ffmpeg.sh
+        if (args.ffmpeg_dir / n).exists():
+            copy(args.ffmpeg_dir / n, S / 'usr/share/licenses/ffmpeg' / n)
 env = {**os.environ, 'PATH': os.pathsep.join([str(tools), os.environ.get('PATH', '')])}
 subprocess.run([str(tools / 'gcc.exe'), '-O2', '-msse4.1', '-DSDL_MAIN_HANDLED', str(P / 'packaging/graphics_probe.c'),
                 '-I' + str(args.toolchain / 'include/SDL2'), '-o', str(S / 'usr/bin/graphics-probe.exe'),
@@ -150,7 +160,8 @@ if args.bundle:
             if not rel.startswith('ucrt64/') or rel.endswith('/'):
                 continue
             inside = rel[len('ucrt64/'):]
-            if inside.startswith(SKIP_DIRS) or '/__pycache__/' in inside or '/site-packages/' not in inside and '/test/' in inside:
+            if (inside.startswith(SKIP_DIRS) or SKIP_PATTERN.match(inside) or '/__pycache__/' in inside
+                    or '/site-packages/' not in inside and '/test/' in inside):
                 continue
             src = msys_root / rel
             if src.is_file():
@@ -241,11 +252,22 @@ meta = {'version': '0.6.0-windows', 'cpu': 'built on the player computer, -march
 for n in ('LICENSE', 'THIRD_PARTY_NOTICES.md'):
     copy(P / n, S / 'usr/share/licenses/port' / n)
 
-# Start the launcher with the toolchain's Python and GTK, without a console window.
+# Start the launcher with the toolchain's Python and GTK, without a console window. Opened from inside the
+# zip (Explorer copies just the .cmd to a temporary folder), Python and the launcher are not beside it: say
+# so in a message box instead of failing without a word (docs/PLANO0.6.1.md, W1).
 bindir = '%~dp0usr\\toolchain\\ucrt64\\bin' if args.bundle else str(tools)
 (S / 'BattrideWarRecomp.cmd').write_bytes((
     '@echo off\r\n'
+    'if not exist "{0}\\pythonw.exe" goto notextracted\r\n'
+    'if not exist "%~dp0app\\launcher.py" goto notextracted\r\n'
     'set "PORT_APPDIR=%~dp0."\r\n'
     'set "PATH={0};%~dp0usr\\bin;%PATH%"\r\n'
-    'start "" "{0}\\pythonw.exe" "%~dp0app\\launcher.py" %*\r\n').format(bindir).encode())
+    'start "" "{0}\\pythonw.exe" "%~dp0app\\launcher.py" %*\r\n'
+    'exit /b 0\r\n'
+    ':notextracted\r\n'
+    'powershell -NoProfile -WindowStyle Hidden -Command "Add-Type -AssemblyName PresentationFramework; '
+    '[System.Windows.MessageBox]::Show(\'Extract the whole zip first (right-click it, Extract All, or use 7-Zip), '
+    'then open BattrideWarRecomp.cmd in the extracted folder. It cannot run from inside the zip.\', '
+    '\'Battride War Recomp\') | Out-Null"\r\n'
+    'exit /b 1\r\n').format(bindir).encode())
 print('Package:', S, '(%d disc files in the manifest)' % len(manifest))

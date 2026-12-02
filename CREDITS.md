@@ -20,6 +20,7 @@ Battride War Recomp exists thanks to the people and projects below. Licenses and
 
 - **RPCS3** team and contributors: decrypts your EBOOT and installs the firmware update from your disc to extract the audio codecs. The official build is downloaded from the RPCS3 project's own release page; it is not redistributed here. GPL-2.0. https://rpcs3.net
 - **7-Zip** by **Igor Pavlov**: reads the ISO. LGPL-2.1 with the unRAR restriction. https://www.7-zip.org
+- **Inno Setup** by **Jordan Russell** and **Martijn Laan**: the Windows installer. Inno Setup licence. https://jrsoftware.org/isinfo.php
 
 ## Runtime libraries and tools in the AppImage
 

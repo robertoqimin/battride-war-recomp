@@ -55,6 +55,12 @@ def sources(package):
         raise SystemExit('Cannot read the 7-Zip version from usr/bin/7z.exe')
     name = '7z%s%s-src.tar.xz' % version.groups()
     out.append((name, SEVENZIP_SOURCES % version.groups() + name, 'usr/bin/7z.exe, usr/bin/7z.dll (7-Zip %s.%s)' % version.groups()))
+    # The small static FFmpeg (build_windows_package.py --ffmpeg-dir, built by scripts/release/build_ffmpeg.sh).
+    info = package / 'usr/share/licenses/ffmpeg/BUILDINFO'
+    if info.exists():
+        name = info.read_text().split('\n', 1)[0].split()[1]
+        out.append((name, 'https://ffmpeg.org/releases/' + name,
+                    'usr/bin/ffmpeg.exe, usr/bin/ffprobe.exe (configure line in usr/share/licenses/ffmpeg/BUILDINFO)'))
     return out
 
 

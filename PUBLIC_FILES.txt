@@ -38,6 +38,7 @@ packaging/linux/glslang-compat/glslangConfig.cmake
 packaging/linux/glslang-compat/include/glslang/Public/ResourceLimits.h
 packaging/linux/rpcs3.json
 packaging/windows/rpcs3-windows.json
+packaging/windows/installer.iss
 patches/ps3recomp/0001-spu-helpers-sse41-byte-rotates.patch
 patches/ps3recomp/0002-vulkan-backend-on-windows.patch
 port/audio/audio_bridge.c
@@ -87,11 +88,13 @@ scripts/perf/test_suite.py
 scripts/release/appimage_toolchain.py
 scripts/release/build_appimage.py
 scripts/release/build_ffmpeg.sh
+scripts/release/build_windows_installer.py
 scripts/release/build_windows_package.py
 scripts/release/collect_sources.py
 scripts/release/collect_windows_sources.py
 scripts/release/compare_profiles.py
 scripts/release/disc_delta.py
+scripts/release/long_paths.py
 scripts/run-vulkan.sh
 shaders/fsr1.comp
 tests/test_frame_report.py
@@ -134,6 +137,7 @@ tests/test_vertex_remap.c
 tests/test_vertex_remap.sh
 tests/test_vmx_simd.cpp
 tests/test_vmx_simd.sh
+tests/test_windows_installer.py
 third_party/SDL_GameControllerDB/COMMIT
 third_party/SDL_GameControllerDB/LICENSE
 third_party/SDL_GameControllerDB/gamecontrollerdb.txt
