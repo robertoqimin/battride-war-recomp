@@ -593,13 +593,13 @@ Esta visita não cobre tudo: só uma missão da Rider Road, uma da Crônica e pa
 
 ## As 12 missões com luta longa (01/12)
 
-As 12 missões nas duas edições, 200 s de luta, tabelas 93 e 39, coleta ligada: 87,3 milhões de desenhos. Duas partidas
+As 12 missões nas duas edições, 200 s de luta, tabelas 93 e 39, coleta ligada: 90,5 milhões de desenhos. Duas partidas
 ficaram paradas num menu e foram refeitas (abaixo); valem as refeitas.
 
 | Missão | Normal | Premium |
 |---|---|---|
 | 9 | 3.077 de pixel: `298350562cc67bc5` | 6.897 de pixel: `298350562cc67bc5` |
-| 12 | 310 de pixel: `bac976fe701539be` | 315 de pixel (`bac976fe701539be`) e 4 do par `6c7eca33e67058a4` / vértice `6153c789f970b4ba` |
+| 12 | 310 de pixel: `bac976fe701539be` | 311 de pixel (`bac976fe701539be`) e 4 do par `6c7eca33e67058a4` / vértice `6153c789f970b4ba` |
 | 6 | 0 | 132 de pixel: `18df302b2330969e` |
 | as outras 9 | 0 | 0 |
 
