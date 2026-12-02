@@ -1033,6 +1033,20 @@ por abas no cabeçalho (`Adw.ViewSwitcherTitle`) e, quando a janela fica estreit
 
 ### L1: páginas numa sidebar à esquerda (cerca de 1 dia)
 
+> **Feito em 02/12, no launcher GTK** (decidido: GTK no Linux e no Windows por ora; a S1.4 fica para depois da
+> medição de tamanho, com esta sidebar como modelo). `Gtk.Stack` com uma `Gtk.ListBox` `navigation-sidebar` (ícone e
+> nome de cada página) num `Adw.Leaflet`; o cabeçalho mostra o nome da página aberta e, com a janela estreita, um
+> botão de voltar. Install & Play, créditos e a barra de progresso ficaram onde estavam. A linha do Log ganha um
+> aviso quando o jogo sai com código diferente de 0 ou a instalação falha enquanto outra página está aberta; some ao
+> abrir o Log. `--page` e a página inicial `game` continuam. O aviso de obsoleto do `Adw.Leaflet` (desde o 1.4) é
+> filtrado: o mínimo do AppImage é o 1.1. Janela continua 880 × 780: Settings e Keyboard cabem sem rolagem horizontal.
+>
+> **Conferido** (libadwaita do sistema, com a pasta `app/` do AppImage 0.6.0 e configurações temporárias): as cinco
+> páginas pela opção `--page`, janela de 420 px (só a página e o botão de voltar), o aviso do Log, tema escuro e claro;
+> testes sem jogo passam. **Falta:** rodar no libadwaita 1.1 (AppImage) e no pacote do Windows, navegar com Tab e
+> setas, trocar de página durante uma importação, e as capturas do README (`docs/images/launcher.png` é citada mas
+> nunca foi publicada; imagens não estão no `PUBLIC_FILES.txt`).
+
 Trocar as abas por uma **sidebar fixa à esquerda**, com ícone e nome de cada página, e o conteúdo da página à direita.
 
 1. **Widgets compatíveis com o libadwaita 1.1**, o mínimo do AppImage (Ubuntu 22.04). O `Adw.NavigationSplitView` e

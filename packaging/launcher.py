@@ -10,6 +10,10 @@ import subprocess
 import sys
 import threading
 import time
+import warnings
+
+# Adw.Leaflet is deprecated from libadwaita 1.4, but the AppImage's minimum is 1.1, which has nothing newer.
+warnings.filterwarnings('ignore', message=r'Adw\.Leaflet', category=DeprecationWarning)
 
 from importer import (CONTROLS, DISPLAY_FILTERS, DISPLAY_MODES, EXE, PAD_BUTTONS, PAD_CONTROLS, RENDER_SCALES,
                       STICK_DEADZONE, WINDOWS, ImportError, Package, Runner, binding_ok,
@@ -253,25 +257,55 @@ def main():
             self.win.set_default_size(880, 780)
             self.win.connect('close-request', self.close)
 
+            # Pages in a sidebar on the left (libadwaita 1.1: Gtk.Stack, a navigation-sidebar
+            # Gtk.ListBox and an Adw.Leaflet that shows one side at a time when the window is narrow).
             header = Adw.HeaderBar()
-            self.stack = Adw.ViewStack()
-            title = Adw.ViewSwitcherTitle(stack=self.stack, title='Battride War Recomp')
-            header.set_title_widget(title)
+            self.title = Adw.WindowTitle(title='Battride War Recomp')
+            header.set_title_widget(self.title)
+            self.back = flat_button('go-previous-symbolic', 'Pages', lambda _: self.leaflet.navigate(
+                Adw.NavigationDirection.BACK))
+            header.pack_start(self.back)
             self.launch = Gtk.Button()
             self.launch.connect('clicked', self.on_launch)
             header.pack_end(self.launch)
             header.pack_start(flat_button('help-about-symbolic', 'Credits & licenses', self.show_credits))
-            bottom = Adw.ViewSwitcherBar(stack=self.stack)
-            title.connect('notify::title-visible', lambda t, _: bottom.set_reveal(t.get_title_visible()))
 
-            self.stack.add_titled(self.build_game_page(), 'game', 'Game').set_icon_name('applications-games-symbolic')
-            self.stack.add_titled(self.build_settings_page(), 'settings', 'Settings').set_icon_name(
-                'preferences-system-symbolic')
-            self.stack.add_titled(self.build_controls_page(), 'controls', 'Keyboard').set_icon_name(
-                'input-keyboard-symbolic')
-            self.stack.add_titled(self.build_pad_page(), 'controller', 'Controller').set_icon_name(
-                'input-gaming-symbolic')
-            self.stack.add_titled(self.build_log_page(), 'log', 'Log').set_icon_name('utilities-terminal-symbolic')
+            self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, hexpand=True)
+            self.sidebar = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+            self.sidebar.add_css_class('navigation-sidebar')
+            self.pages = {}
+            for name, label, icon, build in (
+                    ('game', 'Game', 'applications-games-symbolic', self.build_game_page),
+                    ('settings', 'Settings', 'preferences-system-symbolic', self.build_settings_page),
+                    ('controls', 'Keyboard', 'input-keyboard-symbolic', self.build_controls_page),
+                    ('controller', 'Controller', 'input-gaming-symbolic', self.build_pad_page),
+                    ('log', 'Log', 'utilities-terminal-symbolic', self.build_log_page)):
+                self.stack.add_named(build(), name)
+                line = Gtk.Box(spacing=12, margin_top=6, margin_bottom=6, margin_start=6, margin_end=6)
+                line.append(Gtk.Image(icon_name=icon))
+                line.append(Gtk.Label(label=label, xalign=0, hexpand=True))
+                row = Gtk.ListBoxRow(child=line)
+                row.page, row.label = name, label
+                if name == 'log':
+                    # Shown when the game or the install fails while another page is open.
+                    self.log_alert = Gtk.Image(icon_name='dialog-warning-symbolic', visible=False,
+                                               tooltip_text='Something failed: see the log')
+                    self.log_alert.add_css_class('error')
+                    line.append(self.log_alert)
+                self.sidebar.append(row)
+                self.pages[name] = row
+            self.sidebar.connect('row-activated', lambda _, row: self.show_page(row.page))
+            self.sidebar.connect('row-selected', lambda _, row: row and self.page_shown(row))
+            side = Gtk.ScrolledWindow(child=self.sidebar, hscrollbar_policy=Gtk.PolicyType.NEVER)
+            side.set_size_request(200, -1)
+
+            self.toasts = Adw.ToastOverlay(child=self.stack, vexpand=True, hexpand=True)
+            self.leaflet = Adw.Leaflet(can_navigate_back=True, transition_type=Adw.LeafletTransitionType.SLIDE)
+            self.leaflet.append(side)
+            self.leaflet.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)).set_navigatable(False)
+            self.leaflet.append(self.toasts)
+            self.leaflet.connect('notify::folded', lambda *_: self.update_back())
+            self.leaflet.connect('notify::visible-child', lambda *_: self.update_back())
 
             # Progress and the latest message stay visible on every page.
             status = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=18, margin_end=18,
@@ -286,16 +320,36 @@ def main():
             for widget in (self.progress, self.status, self.stats):
                 status.append(widget)
 
-            self.toasts = Adw.ToastOverlay(child=self.stack, vexpand=True)
             content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            for widget in (header, self.toasts, Gtk.Separator(), status, bottom):
+            for widget in (header, self.leaflet, Gtk.Separator(), status):
                 content.append(widget)
             self.win.set_content(content)
-            self.stack.set_visible_child_name(args.page)
+            self.show_page(args.page if args.page in self.pages else 'game')
             self.update_launch()
             GLib.timeout_add(1000, self.tick)
             GLib.timeout_add(300, self.follow_logs)
             self.win.present()
+
+        # --- Pages -------------------------------------------------------------------
+
+        def show_page(self, name):
+            """Opens a page: selects its sidebar row and, when the window is narrow, slides to it."""
+            self.sidebar.select_row(self.pages[name])
+            self.page_shown(self.pages[name])
+            self.leaflet.set_visible_child(self.toasts)
+
+        def page_shown(self, row):
+            self.stack.set_visible_child_name(row.page)
+            self.title.set_title(row.label)
+            if row.page == 'log':
+                self.log_alert.set_visible(False)
+
+        def update_back(self):
+            self.back.set_visible(self.leaflet.get_folded() and self.leaflet.get_visible_child() is self.toasts)
+
+        def alert_log(self):
+            if self.stack.get_visible_child_name() != 'log':
+                self.log_alert.set_visible(True)
 
         # --- Game page ---------------------------------------------------------------
 
@@ -746,11 +800,13 @@ def main():
         def toast(self, text):
             self.toasts.add_toast(Adw.Toast(title=GLib.markup_escape_text(text), timeout=3))
 
-        def message(self, text):
+        def message(self, text, failed=False):
             def apply():
                 if not self.closed:
                     self.status.set_text(text)
                     self.append_log('» ' + text + '\n')
+                    if failed:
+                        self.alert_log()
                 return False
             GLib.idle_add(apply)
 
@@ -777,7 +833,7 @@ def main():
             iso = self.iso_path
             if not iso:
                 self.status.set_text('Choose the game ISO first.')
-                self.stack.set_visible_child_name('game')
+                self.show_page('game')
                 return
             try:
                 cpu_check()
@@ -823,9 +879,10 @@ def main():
                     with (log_dir / 'game.log').open('wb') as log:
                         code, _ = self.runner.run([*prefix, game, dest / 'game/EBOOT.ELF'], cwd=dest,
                                                   env=env, log=log)
-                    self.message('Game closed.' if code == 0 else 'Game exited (%d). Logs: %s' % (code, log_dir))
+                    self.message('Game closed.' if code == 0 else 'Game exited (%d). Logs: %s' % (code, log_dir),
+                                 failed=code != 0)
                 except (OSError, ImportError, ValueError) as e:
-                    self.message(str(e) + '\nLogs: ' + str(log_dir))
+                    self.message(str(e) + '\nLogs: ' + str(log_dir), failed=True)
                 finally:
                     self.playing = False
                     self.set_busy(False)
