@@ -69,9 +69,10 @@ def fstat_draws(log):
 
 
 def frozen(draws):
-    """A prompt or a menu pauses the fight: the same draws in four lines (30
-    frames each) in a row."""
-    return len(draws) >= 4 and len(set(draws[-4:])) == 1
+    """A prompt or a menu pauses the fight: the same draws, give or take 1, in
+    four lines (30 frames each) in a row. Some menus animate a little: the
+    special moves list stays at 154 and 155."""
+    return len(draws) >= 4 and max(draws[-4:]) - min(draws[-4:]) <= 1
 
 
 def paused_share(log):
@@ -356,7 +357,7 @@ def run_fight(trees, out, seconds, tutorial, say):
     return results
 
 
-PAD = {'circle': '0x2000', 'square': '0x8000', 'triangle': '0x1000', 'down': '0x0040', 'start': '0x0008'}
+PAD = {'circle': '0x2000', 'cross': '0x4000', 'square': '0x8000', 'triangle': '0x1000', 'down': '0x0040', 'start': '0x0008'}
 
 
 class Driver:
@@ -408,7 +409,10 @@ class Driver:
         window when there is a reference of the prompt, as the scene may go on
         behind it, else by the draws standing still. Returns the presses."""
         presses = 0
-        for attempt in range(8):
+        # START closes a prompt and the pause menu, CIRCLE a dialogue, CROSS a
+        # screen opened from the pause menu (the special moves list).
+        order = ('start', 'start', 'start', 'circle', 'cross', 'start', 'circle', 'cross', 'start', 'start')
+        for attempt, button in enumerate(order):
             prompt = False
             if detector and attempt == 0:
                 self.call('shot', 'look')
@@ -420,8 +424,7 @@ class Driver:
                 break
             if attempt == 2:
                 self.call('shot', 'paused')         # not a plain prompt: keep what it was
-            # START closes a prompt and the pause menu; CIRCLE a dialogue.
-            self.press('circle' if attempt in (3, 6) else 'start', 4, 30)
+            self.press(button, 4, 30)
             presses += 1
         return presses
 

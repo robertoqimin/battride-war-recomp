@@ -176,6 +176,15 @@ class Deciding(unittest.TestCase):
         self.assertEqual(t.native_result(good + "[native-draw] the shader for 'x' did not build:")['verdict'], 'SHADER FAILED TO BUILD')
         self.assertIn('native: x mission 1: partly translated', t.report({'native': {'x mission 1': dict(some, stage='STG04')}}))
 
+    def test_a_menu_that_animates_a_little_is_still_a_pause(self):
+        self.assertTrue(t.frozen([600, 154, 155, 155, 154]))
+        self.assertTrue(t.frozen([300, 300, 300, 300]))
+        self.assertFalse(t.frozen([181, 181, 194, 193]))
+        self.assertFalse(t.frozen([126, 125, 124, 126]))     # a quiet fight
+        self.assertFalse(t.frozen([154, 155, 155]))
+        stuck = ''.join('[fstat] flips=30 x draws=%d/frame\n' % d for d in [5, 600, 590] + [154, 155] * 20)
+        self.assertGreater(t.paused_share(stuck), 0.4)
+
     def test_native_collects_what_is_missing(self):
         log = ('[native-shaders] 20000 draws: vertex 19874 native; pixel 19874 native, 126 by translation (00000000000000a3 126)\n'
                '[native-shaders] vertex by translation: 00000000000000b2 126\n')
