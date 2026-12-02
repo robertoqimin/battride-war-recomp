@@ -879,6 +879,12 @@ recompilar por 15 a 60 minutos.
 
 ### U5: validar
 
+> **Adiado para a montagem final da 0.6.1 (02/12).** No Linux, os cenários "só documentação" e "um bridge" já foram
+> medidos com três AppImages na U3 (1 s e 4 s). Faltam o item 17 (executável incremental contra limpo), o 18 (outra
+> CPU), abrir o jogo do build incremental e tudo no Windows. Precisa de um AppImage novo (contêiner
+> `battride-build:ubuntu22.04`, `7zz` e `runtime-x86_64` oficiais, que não estão mais nesta máquina) e do ISO; o mesmo
+> AppImage serve para conferir a L1 no libadwaita 1.1.
+
 16. Medir em três cenários, nos dois sistemas (AppImage no Linux e pacote no Windows):
 
     | O que mudou entre as versões | Hoje | Esperado |
