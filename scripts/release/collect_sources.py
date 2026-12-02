@@ -155,6 +155,12 @@ def main():
     for name, url, sha256 in RUNTIME_DEPS:
         fetch(url, extra / name, sha256)
     fetch(f'https://www.7-zip.org/a/7z{args.sevenzip_version}-src.tar.xz', extra / f'7z{args.sevenzip_version}-src.tar.xz')
+    # The small static FFmpeg (build_appimage.py --ffmpeg-dir): its release tarball, by the hash it was built from.
+    ffmpeg_info = args.stage / 'usr/share/licenses/ffmpeg/BUILDINFO'
+    ffmpeg_src = None
+    if ffmpeg_info.exists():
+        _, ffmpeg_src, ffmpeg_sha = ffmpeg_info.read_text().split('\n', 1)[0].split()
+        fetch('https://ffmpeg.org/releases/' + ffmpeg_src, extra / ffmpeg_src, ffmpeg_sha)
 
     package = json.loads((args.stage / 'app/package.json').read_text())
     out = ['# Corresponding source for Battride War Recomp %s' % package['version'], '',
@@ -175,6 +181,9 @@ def main():
             '- `fuse-3.15.0.tar.xz`: libfuse (LGPL-2.1 for the library), linked statically into the runtime.',
             '- `squashfuse-0.5.2.tar.gz`: squashfuse (BSD-2-Clause), linked statically into the runtime.',
             '- `7z%s-src.tar.xz`: 7-Zip (LGPL-2.1 with the unRAR restriction), source of `usr/bin/7z`.' % args.sevenzip_version,
+            *(['- `%s`: FFmpeg (LGPL-2.1), source of `usr/bin/ffmpeg` and `usr/bin/ffprobe`, built by the project\'s '
+               '`scripts/release/build_ffmpeg.sh`; the configure line is in `usr/share/licenses/ffmpeg/BUILDINFO`.'
+               % ffmpeg_src] if ffmpeg_src else []),
             '', '## Files not owned by a package', '',
             'Generated in the build image, not shipped by a package (for example the compiled GSettings schema):', '']
     out += ['- `%s`' % p for p in unowned] or ['- none']

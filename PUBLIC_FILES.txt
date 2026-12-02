@@ -86,6 +86,7 @@ scripts/perf/pgo_train.py
 scripts/perf/test_suite.py
 scripts/release/appimage_toolchain.py
 scripts/release/build_appimage.py
+scripts/release/build_ffmpeg.sh
 scripts/release/build_windows_package.py
 scripts/release/collect_sources.py
 scripts/release/collect_windows_sources.py

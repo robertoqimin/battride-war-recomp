@@ -27,6 +27,7 @@ ap.add_argument('--runtime',type=Path,required=True)
 ap.add_argument('--output',type=Path,required=True)
 ap.add_argument('--stage',type=Path,default=Path('build-appimage/portable/AppDir'))
 ap.add_argument('--sdk',type=Path,help='ps3recomp git checkout (default: ../ps3recomp)')
+ap.add_argument('--ffmpeg-dir',type=Path,help='static FFmpeg from scripts/release/build_ffmpeg.sh (default: the image\'s, with its 100 libraries)')
 ap.add_argument('--pgo',type=Path,help='GCC profiles trained with scripts/perf/pgo_train.py on a build with this toolchain')
 args=ap.parse_args()
 P=Path(__file__).resolve().parents[2];S=args.stage.resolve()
@@ -126,7 +127,12 @@ copy(pixbuf/'loaders/libpixbufloader-svg.so',S/'usr/lib/gdk-pixbuf/libpixbufload
 entry=next(b for b in (pixbuf/'loaders.cache').read_text().split('\n\n') if 'libpixbufloader-svg.so' in b)
 (S/'usr/lib/gdk-pixbuf/loaders.cache.in').write_text(entry.replace(str(pixbuf/'loaders'),'@LOADERS@').strip()+'\n\n')
 copy(args.sevenzip_dir/'7zz',S/'usr/bin/7z');copy(args.sevenzip_dir/'License.txt',S/'usr/share/licenses/7zip/License.txt')
-for n in ('ffmpeg','ffprobe'):copy('/usr/bin/'+n,S/'usr/bin'/n)
+if args.ffmpeg_dir:
+    # Only what the movies need (docs/PLANO0.6.1.md, S1); its source tarball goes with the release sources.
+    for n in ('ffmpeg','ffprobe'):copy(args.ffmpeg_dir/n,S/'usr/bin'/n)
+    for n in ('LICENSE','BUILDINFO','configure.log'):copy(args.ffmpeg_dir/n,S/'usr/share/licenses/ffmpeg'/n)
+else:
+    for n in ('ffmpeg','ffprobe'):copy('/usr/bin/'+n,S/'usr/bin'/n)
 subprocess.run(['cc','-O2','-march=x86-64','-msse4.1','-Wl,--disable-new-dtags,-rpath,$ORIGIN/../lib',str(P/'packaging/graphics_probe.c'),'-o',str(S/'usr/bin/graphics-probe'),*subprocess.check_output(['pkg-config','--cflags','--libs','sdl2','vulkan'],text=True).split()],check=True)
 seeds=[]
 libdir=Path('/usr/lib/x86_64-linux-gnu')

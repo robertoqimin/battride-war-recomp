@@ -993,8 +993,22 @@ Os tarballs de fontes existem para cumprir as licenças dos binários de terceir
 > Windows o FFmpeg do MSYS2 é novo). O 7+ não tem mais o `-vsync`. Sem nenhuma das duas o `rawvideo`, que não tem
 > tempo, já passa todos os quadros: o filme inteiro saiu com o mesmo SHA-1 no 4.4 e no 9.0, com e sem a opção.
 >
-> **Falta:** compilar o FFmpeg mínimo (precisa das fontes do FFmpeg, não baixadas), a opção `--ffmpeg-dir` no
-> `build_appimage.py` (o do Windows já tem) e conferir o filme e o som no AppImage novo.
+> **FFmpeg mínimo feito (02/12).** `scripts/release/build_ffmpeg.sh <tarball> <pasta>`: FFmpeg 9.0.3 oficial
+> (assinatura conferida com a chave de lançamento, `FCF9 86EA … D676 58D8`), LGPL, estático, só com o demuxer
+> `mpegps` e o `h264` (sem ele o `mpegps` não descobre o codec do fluxo privado), o parser e o decodificador `h264`,
+> o `swscale` com os filtros que o `-pix_fmt` insere, o muxer `rawvideo` e os protocolos `file` e `pipe`. Compilado no
+> contêiner Ubuntu 22.04 em cerca de um minuto, sem `nasm` (o contêiner não tem): `ffmpeg` 3,4 MB e `ffprobe` 3,2 MB,
+> que dependem só da libc e da libm. Conferido com as chamadas exatas do port: `ffprobe` dá 1280×720 a 29,97 como o
+> do sistema; `argb`, `uyvy422` e `yuyv422` saem idênticos ao FFmpeg do sistema; `rgba` difere no arredondamento
+> da conversão de cor (até 3 de 255 em 2% dos bytes, 0,1% contra o modo exato do sistema). O filme inteiro (4.076
+> quadros) decodifica em 23,5 s, 5,8 vezes o tempo real, com um terço a mais de CPU que o do sistema com assembly.
+> `build_appimage.py --ffmpeg-dir` usa esses binários (e leva a licença e o `BUILDINFO`), e o `collect_sources.py`
+> baixa o mesmo tarball, pelo SHA-256 do `BUILDINFO`, para as fontes da release. O FFmpeg do Ubuntu e as 100
+> bibliotecas que só ele usa somam uns 54 MB compactados (gzip, estimativa); o mínimo, 2,5 MB: o AppImage deve cair
+> de 235 para cerca de 185 MB.
+>
+> **Falta:** montar o AppImage com `--ffmpeg-dir` (na montagem final) e ver o filme e o som nele; no Windows, compilar
+> com o mesmo script no MSYS2 e passar ao `--ffmpeg-dir` que o `build_windows_package.py` já tem.
 
 1. **Medir antes de cortar.** Um script em `scripts/release/` soma o tamanho instalado por pacote do MSYS2
    (`pacman -Qi`, "Installed Size", com as dependências atribuídas a quem as puxou) e por diretório do stage. Rodar
