@@ -398,6 +398,10 @@ com um contador de geração.
 > lados: busy 18,92 → **18,45 ms** (−2,5%), fps 50,3 → 51,4, **p95 26,5 → 23,4 ms**, **pior 5 s 39,6 → 42,8 fps**,
 > 1% low 32,0 → 34,5 (p95 e pior 5 s melhores nos três pares). **Pendente:** retreinar os perfis de PGO (as linhas
 > dos chunks mudaram) e medir com PGO; o Windows continua com `vm_base` variável.
+>
+> **Windows, medido em 03/12 e não adotado:** a mesma opção no MinGW (`VirtualAlloc` em 0x200000000000; `b55dda5`,
+> revertido), com a toolchain e os perfis de PGO do pacote 0.6.1. Três pares na STG02 deram empate: 57,4 contra
+> 57,6 fps, pior 5 s 53,2 contra 53,4, p95 20,8 contra 21,0 ms, e o executável fica 7 MB maior.
 
 Em cada acesso, o endereço do `vm_base` sai do GOT e o GCC não consegue manter o valor num registrador depois de
 stores por `uint8_t*` ou de chamadas. Três experimentos, do mais barato ao mais caro:

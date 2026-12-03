@@ -206,6 +206,10 @@ MSYS2 UCRT64 on the reference laptop (no Wine cross-build was needed).
   at 1,027 draws), cause not found; shader compilation on first use is a
   suspect, not confirmed.
 - [ ] The heaviest fights, 38-44 fps against about 45 on Linux.
+- [x] The guest memory base as a constant (`PORT_VM_FIXED`, adopted on Linux)
+  measured on Windows: a tie in three pairs (57.4 against 57.6 fps, worst 5 s
+  53.2 against 53.4), executable 7 MB larger; not adopted
+  ([PERFORMANCE.md](PERFORMANCE.md)).
 - [x] `bench_combat.py` and `pgo_train.py` run on Windows (one benchmark run
   and one training session checked).
 - [ ] The `PORT_PROFILE` sampler and huge pages (`SeLockMemoryPrivilege`) are
