@@ -260,8 +260,7 @@ static void port_save_list_auto(ppu_context* c)
  * is where the ~19 MiB command arenas and the frame-time spiral came from.
  * Waiters sleep on a host condition variable keyed by the lwcond EA; the
  * paired guest lwmutex is released and re-taken through the SDK's own
- * lwmutex handlers (on Windows the port's, lwmutex_win.cpp) so its ownership
- * bookkeeping stays in one place.
+ * lwmutex handlers so its ownership bookkeeping stays in one place.
  * PORT_LWCOND_SDK=1 keeps the SDK behaviour. */
 extern "C" void ps3_hle_call(uint32_t nid, ppu_context* ctx);
 namespace {
@@ -322,9 +321,6 @@ static void port_lwcond_wait(ppu_context* c)
     vm_write32(lwm + 0x0C, recursion ? recursion : 1);
     c->gpr[3] = ok ? 0 : (uint64_t)(int64_t)(int32_t)0x8001000Bu;   /* ETIMEDOUT */
 }
-#ifdef _WIN32
-extern "C" void port_register_lwmutex(void);   /* lwmutex_win.cpp */
-#endif
 /* Called before ppu_sysprx_register: HLE dispatch takes the first handler
  * registered for a NID, so overrides of the SDK's CRT must come first. */
 extern "C" void port_register_hle_early(void)
@@ -336,9 +332,6 @@ extern "C" void port_register_hle_early(void)
     ps3_hle_register_ctx(ps3_compute_nid("sys_lwcond_signal_all"), "sys_lwcond_signal_all", port_lwcond_signal_all);
     ps3_hle_register_ctx(ps3_compute_nid("sys_lwcond_wait"), "sys_lwcond_wait", port_lwcond_wait);
     std::fprintf(stderr, "[port] blocking sys_lwcond installed\n");
-#ifdef _WIN32
-    port_register_lwmutex();   /* only with this lwcond: the SDK's takes the SDK's semaphore */
-#endif
 }
 
 /* PORT_PAD_STICK_FILE=<path>: test automation for the left analog stick,

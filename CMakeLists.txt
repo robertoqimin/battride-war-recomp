@@ -473,20 +473,16 @@ set_target_properties(${PROJECT_NAME} PROPERTIES LINKER_LANGUAGE CXX)
 
 # Windows system import libraries. dbghelp symbolizes crash-handler addresses
 # against the PDB, user32 and gdi32 are what the backend's window and its GDI
-# present are made of, winmm is timeBeginPeriod and synchronization is
-# WaitOnAddress. None of the five names anything a POSIX linker can find; the
-# D3D12 backend's own imports come in through the #pragma comment(lib) in
-# libs/video/rsx_d3d12_backend.c.
+# present are made of, and winmm is timeBeginPeriod. None of the four names
+# anything a POSIX linker can find; the D3D12 backend's own imports come in
+# through the #pragma comment(lib) in libs/video/rsx_d3d12_backend.c.
 if(WIN32)
     target_link_libraries(${PROJECT_NAME} PRIVATE
         dbghelp
         user32
         gdi32
         winmm
-        synchronization
     )
-    # sys_lwmutex without a kernel call when uncontended.
-    target_sources(${PROJECT_NAME} PRIVATE "${PORT_SRC}/core/lwmutex_win.cpp")
 endif()
 
 # ---------------------------------------------------------------------------

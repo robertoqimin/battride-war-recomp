@@ -215,6 +215,10 @@ MSYS2 UCRT64 on the reference laptop (no Wine cross-build was needed).
 - [x] The `PORT_PROFILE` sampler, ported (2026-12-03): a thread samples the
   busy threads by suspending them; `scripts/perf/win_profile.py` summarizes
   runTaskMain ([PERFORMANCE.md](PERFORMANCE.md), "runTaskMain on Windows").
+- [x] A user-space `sys_lwmutex` (`WaitOnAddress` only when contended), the
+  6% of runTaskMain that the sampler found in lwmutex kernel calls: the calls
+  went to about 0.02%, the frame rate tied in three pairs (58.0 against 57.9
+  fps, worst 5 s 53.3 against 53.8); not adopted (commit b62a822, reverted).
 - [ ] Huge pages (`SeLockMemoryPrivilege`) are not ported.
 
 ### 5. Launcher and importer: done

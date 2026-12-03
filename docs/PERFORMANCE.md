@@ -364,6 +364,18 @@ Two 100 s STG02 fights, 0.6.1 package build with its profiles, GTX 1650 laptop (
 
 Outside the executable, by the caller on the stack: `sys_timer_usleep` 6.5% (the game's frame limiter waiting at the 60 fps cap, not work), **`sys_lwmutex_lock` 3.7% and `sys_lwmutex_unlock` 2.5%**, `lv2_syscall` 1.9%, no caller found 5.4%. On Linux the lwmutex is 0.1% of the thread (profile of 02/12 in [PLANO0.6.1.md](PLANO0.6.1.md), M8). The SDK's lwmutex (`ppu_sysprx.cpp`) takes a kernel semaphore with `WaitForSingleObject(s, 0)` on every lock and gives it back with `ReleaseSemaphore` on every unlock, so even an uncontended lock is two system calls on Windows; on Linux `win32_compat.c` does the same in user space. A user-space lock (a guest-address-keyed word with `WaitOnAddress` only when contended) is the candidate, worth up to about 6% of runTaskMain's busy time.
 
+Tried the same day (commit b62a822, reverted): a three-state word per guest address (free, locked, locked with waiters), one atomic instruction for an uncontended lock or unlock, `WaitOnAddress` / `WakeByAddressSingle` only under contention, the guest's owner and recursion fields, the lock timeout and trylock's result kept exactly as the SDK's. It did what the profile asked for: in a 100 s fight the lwmutex kernel calls fell from 6.2% to about 0.02% of runTaskMain's samples and `ntdll.dll` from 21.1% to 15.2%. The frame rate did not move. Three interleaved STG02 pairs, 60 s, one binary (A with `PORT_LWMUTEX_SDK=1`):
+
+| Pair | A (SDK) avg / worst 5 s / busy | B (user space) avg / worst 5 s / busy |
+|---|---|---|
+| 1 | 57.9 / 52.8 / 13.26 ms | 57.8 / 54.0 / 13.75 ms |
+| 2 | 57.6 / 53.0 / 14.51 ms | 58.5 / 54.2 / 11.54 ms |
+| 3 | 58.6 / 54.2 / 11.08 ms | 57.5 / 53.2 / 13.77 ms |
+
+Means 58.0 against 57.9 fps, worst 5 s 53.3 against 53.8, busy 12.95 against 13.02 ms: a tie, not adopted. The removed time is under a millisecond a frame, and busy time moves by 3 ms between runs of the same build with the fight's draw count. The spikes that keep the average under 60 are elsewhere.
+
+Testing note: `bench_combat.py` needs `ffmpeg.exe` on `PATH` (`F:/battride-war/ffmpeg-win`, not a `bin` under it). Without it the title screen's movie never starts, the window turns white after the warning screen and the game stays on the title with the frame limiter running; it looks like a hang in whatever is being tested.
+
 ## Anisotropic filtering (2026-11-19, adopted)
 
 16× anisotropic filtering on the guest's mipmapped, linearly filtered textures (`PORT_ANISO`, the launcher's **Texture filtering**) costs nothing measurable on the integrated Radeon in STG02: busy 18.33 against 17.87 ms and 18.20 against 17.98 ms (off against 16×), the GPU 26-27% busy either way. The ground at a distance is sharp instead of blurred; the HUD, render targets and shadow maps have no mips and are unchanged.
