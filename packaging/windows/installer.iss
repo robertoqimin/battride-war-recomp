@@ -50,16 +50,30 @@ Filename: "{app}\BattrideWarRecomp.cmd"; Description: "Open Battride War Recomp"
 const
   MaxPath = @MAXPATH@;   { WINDOWS_PACKAGE_PATH_MAX in packaging/importer.py }
 
+function TooLong(Dir: String): String;
+begin
+  Result := '';
+  if Length(Dir) > MaxPath then
+    Result := Format('This folder is %d characters long; the game''s build needs at most %d, because of Windows'' ' +
+                     '260-character path limit. Choose a shorter one, for example C:\Games\BattrideWarRecomp.', [
+                     Length(Dir), MaxPath]);   { ISCC takes a line that starts with [ as a section }
+end;
+
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
-  if (CurPageID = wpSelectDir) and (Length(WizardDirValue) > MaxPath) then
+  if (CurPageID = wpSelectDir) and (TooLong(WizardDirValue) <> '') then
   begin
-    MsgBox(Format('This folder is %d characters long; the game''s build needs at most %d, because of Windows'' ' +
-                  '260-character path limit. Choose a shorter one, for example C:\Games\BattrideWarRecomp.', [
-                  Length(WizardDirValue), MaxPath]), mbError, MB_OK);   { ISCC takes a line that starts with [ as a section }
+    MsgBox(TooLong(WizardDirValue), mbError, MB_OK);
     Result := False;
   end;
+end;
+
+{ Also for /DIR= with /SILENT or /VERYSILENT, which skip the folder page: without it the copy
+  failed at the first deep file with "MoveFile failed; code 3" and rolled back. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := TooLong(WizardDirValue);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
