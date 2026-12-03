@@ -10,6 +10,7 @@ Setup's ISCC.exe (6.x; winget install JRSoftware.InnoSetup) and writes the .exe 
 """
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -21,6 +22,23 @@ sys.path.insert(0, str(P / 'packaging'))
 from importer import WINDOWS_PACKAGE_PATH_MAX  # noqa: E402
 
 MAX_PATH = 259
+HIDDEN = 0x2   # FILE_ATTRIBUTE_HIDDEN
+
+
+def unhide(stage):
+    """ISCC leaves hidden files out of a wildcard Source, without a word: a stage on a
+    WinBtrfs drive (or copied from one) marks every dotfile hidden, and the installer
+    then lacked usr/share/battride/port/.gitignore. Clear the attribute first."""
+    names = []
+    for p in stage.rglob('*'):
+        attrs = getattr(p.stat(), 'st_file_attributes', 0)
+        if p.is_file() and attrs & HIDDEN:
+            import ctypes
+            if not ctypes.windll.kernel32.SetFileAttributesW(str(p), attrs & ~HIDDEN):
+                raise SystemExit('Cannot clear the hidden attribute of %s' % p)
+            names.append(p.relative_to(stage).as_posix())
+    if names:
+        print('Cleared the hidden attribute of %d files: %s' % (len(names), ', '.join(names[:5])))
 
 
 def find_iscc():
@@ -53,7 +71,9 @@ def main():
     if exe.exists():
         raise SystemExit('%s exists; choose another --out' % exe)
     out.mkdir(parents=True, exist_ok=True)
-    script = (P / 'packaging/windows/installer.iss').read_text()
+    if os.name == 'nt':
+        unhide(stage)
+    script =(P / 'packaging/windows/installer.iss').read_text()
     script = (script.replace('@VERSION@', args.version).replace('@STAGE@', str(stage))
               .replace('@MAXPATH@', str(WINDOWS_PACKAGE_PATH_MAX)))
     with tempfile.TemporaryDirectory() as tmp:

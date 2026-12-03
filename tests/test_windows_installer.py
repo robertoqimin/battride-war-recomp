@@ -34,6 +34,9 @@ class InstallerTests(unittest.TestCase):
         self.iscc = self.dir / 'iscc'
         self.iscc.write_text(FAKE_ISCC)
         self.iscc.chmod(0o755)
+        if sys.platform == 'win32':     # no shebangs there: a .cmd that runs it with this Python
+            self.iscc = self.dir / 'iscc.cmd'
+            self.iscc.write_text('@"%s" "%s" %%*\n' % (sys.executable, self.dir / 'iscc'))
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -65,6 +68,18 @@ class InstallerTests(unittest.TestCase):
         r = self.run_script()
         self.assertNotEqual(r.returncode, 0)
         self.assertIn('long_paths.py', r.stderr + r.stdout)
+
+    @unittest.skipUnless(sys.platform == 'win32', 'file attributes are a Windows matter')
+    def test_hidden_files_are_unhidden_so_iscc_packs_them(self):
+        import ctypes
+        dot = self.stage / 'usr/share/battride/port/.gitignore'
+        dot.parent.mkdir(parents=True)
+        dot.write_text('x')
+        ctypes.windll.kernel32.SetFileAttributesW(str(dot), 0x2)
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(dot.stat().st_file_attributes & 0x2)
+        self.assertIn('port/.gitignore', r.stdout)
 
     def test_refuses_what_is_not_a_stage(self):
         (self.stage / 'app/launcher.py').unlink()
