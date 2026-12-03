@@ -34,6 +34,36 @@ def check_data_path(data):
                           'shorter one, for example C:\\Games\\Battride.' % (len(str(data)), WINDOWS_DATA_PATH_MAX))
 
 
+def ascii_path(path):
+    """path when it has only ASCII characters, else (Windows) an ASCII junction to it; None if neither.
+
+    MSYS2's binutils (ar, ld) read the response files CMake writes in the ANSI code page, while the
+    paths in them are UTF-8: a package or data folder below "C:\\Users\\João" broke the build at the
+    first archive. 8.3 short names do not help, CMake turns them back into the long ones. A junction
+    has a name of its own: %ProgramData%\\BattrideWarRecomp\\<hash of the path>, made without
+    administrator rights and reused; removing it later leaves the folder it points to alone."""
+    text = str(path)
+    if text.isascii():
+        return Path(text)
+    if not WINDOWS:
+        return None
+    base = Path(os.environ.get('ProgramData') or 'C:\\ProgramData') / 'BattrideWarRecomp'
+    if not str(base).isascii():
+        return None
+    link = base / hashlib.sha256(text.casefold().encode()).hexdigest()[:12]
+    try:
+        if os.path.isjunction(link):
+            if os.path.normcase(os.readlink(link).removeprefix('\\\\?\\')) == os.path.normcase(text):
+                return link
+            os.rmdir(link)                  # a junction to another folder: only the link goes
+        base.mkdir(parents=True, exist_ok=True)
+        import _winapi
+        _winapi.CreateJunction(text, str(link))
+    except OSError:
+        return None
+    return link
+
+
 class ImportError(RuntimeError):
     pass
 
@@ -80,7 +110,7 @@ def download(url, dest, expected_sha256, expected_size, cancelled, status=lambda
 
 # Bump when the local build recipe changes, so existing runners are rebuilt:
 # the configure options or steps in build_runner(), or what build_identity() records.
-BUILD_RECIPE = 4
+BUILD_RECIPE = 5
 # The files of the port tree the game build reads (CMake, generate.py and the
 # sources they compile), as paths relative to the tree; a trailing '/' takes a
 # whole directory. Only these decide whether the game is rebuilt: docs, tests,
@@ -137,6 +167,11 @@ def sync_tree(source, dest, keep=()):
         elif f.is_dir() and not any(f.iterdir()):
             f.rmdir()
 
+
+# Run as `python -c UTF8_CONSOLE <program> <args>`: switches the (hidden) console to UTF-8, then runs
+# the program in it (build_runner's CMake configure on Windows).
+UTF8_CONSOLE = ('import ctypes, subprocess, sys; k = ctypes.windll.kernel32; k.SetConsoleCP(65001); '
+                'k.SetConsoleOutputCP(65001); sys.exit(subprocess.call(sys.argv[1:]))')
 
 # Peak memory of one compiler job on the largest generated PPU chunk, rounded up.
 BUILD_JOB_MEMORY = 2 * 1024**3
@@ -561,10 +596,13 @@ class Package:
             return []
         return gpu_names(output)
 
-    def windows_toolchain(self):
+    def windows_toolchain(self, root=None):
         """(bin directory, Python) of the MSYS2 UCRT64 toolchain named in usr/toolchain/toolchain.json,
-        relative to the package or absolute."""
+        relative to the package or absolute. With root (build_root), by that name of the package:
+        not resolved, which would turn an 8.3 short name back into the long one."""
         info = json.loads((self.root / 'usr/toolchain/toolchain.json').read_text())
+        if root is not None:
+            return tuple(Path(os.path.abspath(root / 'usr/toolchain' / info[k])) for k in ('bin', 'python'))
         return (self.root / 'usr/toolchain' / info['bin']).resolve(), (self.root / 'usr/toolchain' / info['python']).resolve()
 
     def media_tool(self, name):
@@ -770,9 +808,9 @@ class Package:
         So the toolchain is copied once to <data>/.toolchain (again only when it
         changes), and the build goes through <data>/.appdir, whose usr/toolchain
         links to that copy and whose other folders link to the current mount.
-        Windows packages stay in place."""
+        Windows packages stay in place, by an ASCII name (ascii_path)."""
         if WINDOWS:
-            return self.root
+            return ascii_path(self.root.resolve()) or self.root
         data = Path(data)
         copy, stamp = data / '.toolchain', data / '.toolchain' / '.package-toolchain'
         wanted = self.toolchain_sha256() or self.sources_sha256()
@@ -812,8 +850,8 @@ class Package:
                 env.pop(key, None)
         if WINDOWS:
             # MSYS2 UCRT64 first, so cmake, ninja, clang and g++ are the toolchain's own.
-            tools, _ = self.windows_toolchain()
-            env['PATH'] = os.pathsep.join([str(tools), str(self.root / 'usr/bin'), env.get('PATH', '')])
+            tools, _ = self.windows_toolchain(root)
+            env['PATH'] = os.pathsep.join([str(tools), str(root / 'usr/bin'), env.get('PATH', '')])
             env.update(PYTHONDONTWRITEBYTECODE='1', PYTHONUTF8='1', PS3_DEV_FLASH=str(Path(data) / 'firmware/dev_flash'))
             return env
         toolchain = root / 'usr/toolchain'
@@ -908,8 +946,16 @@ class Package:
             raise ImportError('Building the game needs about 4 GB of free space in the data folder.')
         jobs = build_jobs()
         check_data_path(data)
+        if WINDOWS:
+            # The build sees both folders by an ASCII name (ascii_path).
+            for path, what in ((data, 'data folder'), (self.root.resolve(), 'game folder')):
+                if ascii_path(path) is None:
+                    raise ImportError('The %s path has letters the bundled linker cannot read, and no ASCII link '
+                                      'to it could be made in ProgramData:\n%s\nMove it to a folder whose path has '
+                                      'only English letters, for example C:\\Games.' % (what, path))
+            data = ascii_path(data)
         root = self.build_root(data)
-        python = self.windows_toolchain()[1] if WINDOWS else root / 'usr/bin/python3'
+        python = self.windows_toolchain(root)[1] if WINDOWS else root / 'usr/bin/python3'
         sdk = root / 'usr/share/battride/ps3recomp'
         env = self.build_env(data, root)
         # The build directory stays between builds, so an update that changes a few of
@@ -956,9 +1002,13 @@ class Package:
             lines = []
             if WINDOWS:
                 # The windows-vulkan preset's settings, with the toolchain's compilers on PATH.
-                cmake = self.windows_toolchain()[0] / 'cmake.exe'
-                configure = [cmake, '-S', port, '-B', build, '-G', 'Ninja', '-DCMAKE_C_COMPILER=clang',
-                             '-DCMAKE_CXX_COMPILER=g++']
+                cmake = self.windows_toolchain(root)[0] / 'cmake.exe'
+                # Through the console Python with the hidden console in UTF-8: MSYS2's GCC prints
+                # its include directories in UTF-8 and CMake reads them in the console's code page
+                # (850 or 437), so a package or data path with an accent ("C:\Users\João") was not
+                # recognised as the compiler's own, came back as -isystem and broke #include_next.
+                configure = [python, '-c', UTF8_CONSOLE, cmake, '-S', port, '-B', build, '-G', 'Ninja',
+                             '-DCMAKE_C_COMPILER=clang', '-DCMAKE_CXX_COMPILER=g++']
             else:
                 cmake = root / 'usr/toolchain/sysroot/usr/bin/cmake'
                 configure = [cmake, '-S', port, '-B', build, '-G', 'Ninja',

@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -230,6 +231,17 @@ class ImporterTests(unittest.TestCase):
             self.assertIsNone(p.profiles('x'))
             (other/'profile.json').write_text(json.dumps({'sdk_commit':'old','eboot_sha256':'p'}))
             self.assertIsNone(p.profiles('p'))
+    def test_ascii_path_keeps_ascii_and_never_returns_other_letters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(m.ascii_path(Path(tmp)), Path(tmp)) if str(tmp).isascii() else None
+            accented=Path(tmp)/'João Silva';accented.mkdir()
+            got=m.ascii_path(accented)
+            if got is not None:      # a junction in ProgramData, on Windows
+                self.assertTrue(str(got).isascii());self.assertTrue(got.is_dir())
+                (accented/'x').write_text('1');self.assertEqual((got/'x').read_text(),'1')
+                self.assertEqual(m.ascii_path(accented),got)     # reused
+                os.rmdir(got);self.assertTrue(accented.is_dir())  # removing the link keeps the folder
+            if not m.WINDOWS:self.assertIsNone(got)
     def test_profiles_renamed_for_this_sdk_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             src=Path(tmp)/'pgo';src.mkdir()
