@@ -50,6 +50,12 @@ Settings, Rendering, Graphics card picks another by name; in 0.6.0 the
 integrated Radeon of a Ryzen 5 4600H ran the opening mission's fights at about
 55 fps, against 58 on the GTX 1650.
 
+**Folders with accents:** the bundled linker cannot read paths with letters
+outside English. When the package or the data folder has one (for example
+below `C:\Users\João`), the build reaches it through a link without them,
+`%ProgramData%\BattrideWarRecomp\<hash>`, made once without administrator
+rights. Deleting such a link leaves the folder it points to alone.
+
 ## Windows security prompts
 
 The package and the game it builds are not signed.
@@ -77,12 +83,16 @@ the original extracted disc under `game/` and the firmware codecs under
 ```bash
 export LC_ALL=C   # the script reads pacman's English field names
 python scripts/release/build_windows_package.py --stage ../BattrideWarRecomp --version 0.6.0 \
-    --sevenzip-dir "C:/Program Files/7-Zip" --bundle --pgo C:/pgo060/pgo
+    --sevenzip-dir "C:/Program Files/7-Zip" --bundle --ffmpeg-dir ../ffmpeg-win \
+    --pgo C:/pgo061b/pgo --pgo C:/pgo061q/pgo
 python scripts/release/collect_windows_sources.py --package ../BattrideWarRecomp --out ../BattrideWarRecomp-v0.6.0-windows-sources.tar
 "/c/Program Files/7-Zip/7z.exe" a -tzip -mx=5 BattrideWarRecomp-v0.6.0-windows.zip ../BattrideWarRecomp
 ```
 
-`--pgo` takes profiles from `scripts/perf/pgo_train.py`, trained in the
+`--ffmpeg-dir` takes the small FFmpeg from `scripts/release/build_ffmpeg.sh`,
+built in UCRT64. `--pgo`, once per edition, takes profiles from
+`scripts/perf/pgo_train.py` (`--data <folder>` for another edition's `game/`,
+`firmware/` and `gamedata/`), trained in the
 importer's layout from a stage built the same way without `--pgo` (see
 `docs/WINDOWS.md`, "PGO and the benchmark"); without them the player's build
 runs about 25% slower. The real SDL2, not `sdl2-compat`, must be installed

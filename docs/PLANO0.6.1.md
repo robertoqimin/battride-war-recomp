@@ -689,7 +689,23 @@ checagem do caminho antes de copiar. Os itens abaixo complementam o instalador o
 > - **Zip aberto sem extrair:** o `BattrideWarRecomp.cmd` sozinho em `%TEMP%\Temp1_<zip>\BattrideWarRecomp`, como
 >   o Explorer faz ao abrir um arquivo de dentro do zip, mostra a caixa "Battride War Recomp" ("Extract the whole zip
 >   first...") e sai com 1, sem iniciar o Python. Simulado com o 7-Zip; o duplo clique no Explorer não foi feito.
-> - **Falta:** a matriz W3 e a assinatura (W2).
+> - **Falta:** a matriz W3 em outros Windows e a assinatura (W2).
+
+**W3 neste Windows 11, 02–03/12** (casos de caminho; o Windows 10 continua sem teste):
+
+> - **Pasta com acento quebrava o build** (o lugar padrão de quem tem acento no nome de usuário,
+>   `C:\Users\João\AppData\Local\...`). Duas causas: o CMake, sem console como no launcher, lia os includes do GCC
+>   (UTF-8) na página do console e passava `-isystem <toolchain>/include`, que quebra o `#include_next <stdlib.h>`;
+>   e o `ar`/`ld` do MSYS2 leem os arquivos de resposta na página ANSI ("No such file" em todo objeto com acento).
+>   Nomes 8.3 não servem: o CMake os expande de volta. **Corrigido** (`importer.py`, `BUILD_RECIPE` 5): o configure
+>   passa pelo Python de console com o console em UTF-8, e o build chega a cada pasta com acento por uma junction
+>   ASCII, `%ProgramData%\BattrideWarRecomp\<hash>` (sem administrador, reaproveitada; sem ela, o launcher pede outra
+>   pasta antes de compilar). Pacote em `C:\Teste João Silva\Jogo Ação`, dados em `C:\Teste João Silva\Dados 2`:
+>   importação e build em 21 min, jogo a ~16,6 ms por quadro. A junction para o F: (Btrfs) também é criada e lida.
+> - **Espaço no caminho e pacote em outra unidade (F:):** cobertos pelos mesmos testes.
+> - **Instalador sem arquivos ocultos:** o ISCC pula arquivos com o atributo Hidden, e o WinBtrfs marca todo arquivo
+>   com ponto assim; faltava o `port/.gitignore`. O `build_windows_installer.py` tira o atributo antes.
+> - **OneDrive** (Documentos redirecionado) não foi testado: o pacote e os dados ficam em `%LOCALAPPDATA%`, fora dele.
 
 Do mais barato ao mais completo:
 
@@ -1299,6 +1315,13 @@ para a edição normal: deixa o port mais robusto a qualquer mudança do lifter.
 
 Os perfis são por chunk e por função: os da edição normal não casam com os chunks da Premium. Um segundo conjunto,
 treinado do mesmo jeito (5 minutos), e o pacote escolhe pelo hash do EBOOT (o `profile.json` já registra o EBOOT).
+
+> **Feito em 02/12, no Windows.** `pgo_train.py --data <pasta>` treina com o `game/`, `firmware/` e `gamedata/` de
+> outra pasta; a Premium treinou no layout do importer (`C:\pgo061q`, 117 chunks): 2 sessões, 129 perfis. O `--pgo`
+> dos dois scripts de pacote vale uma vez por edição: a base vai para `usr/share/battride/pgo`, as outras para
+> `pgo-<title id>`, e `importer.Package.profiles()` escolhe pelo EBOOT do jogador. O pacote 0.6.1 leva os dois
+> conjuntos (o mais fundo passa a 117 caracteres). Falta: um build de jogador da Premium com os perfis do pacote
+> (precisa do ISO da Premium) e o AppImage (o script mudou igual, só compilado aqui).
 
 ### E5: testes (1 a 2 dias)
 
