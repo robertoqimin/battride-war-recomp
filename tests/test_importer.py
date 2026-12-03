@@ -243,6 +243,10 @@ class ImporterTests(unittest.TestCase):
                 self.assertEqual(m.ascii_path(str(accented).replace('\\','/')),got)  # whatever the separators
                 os.rmdir(got);self.assertTrue(accented.is_dir())  # removing the link keeps the folder
             if not m.WINDOWS:self.assertIsNone(got)
+    def test_build_path_key_one_spelling_per_folder(self):
+        self.assertNotEqual(m.build_path_key('/a/data'),m.build_path_key('/a/data2'))
+        if m.WINDOWS:
+            self.assertEqual(m.build_path_key('C:/Jogos/Dados'),m.build_path_key('c:\\jogos\\dados'))
     def test_profiles_renamed_for_this_sdk_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             src=Path(tmp)/'pgo';src.mkdir()

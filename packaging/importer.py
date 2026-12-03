@@ -70,6 +70,12 @@ def ascii_path(path):
     return link
 
 
+def build_path_key(path):
+    """path as the build directory records it, one spelling per folder (separators and case on Windows)."""
+    text = os.path.abspath(str(path))
+    return text.replace('/', '\\').casefold() if WINDOWS else text
+
+
 class ImportError(RuntimeError):
     pass
 
@@ -967,11 +973,14 @@ class Package:
         # The build directory stays between builds, so an update that changes a few of
         # the port's sources recompiles only those (ninja) instead of the whole game.
         # It starts over when anything else the objects depend on changed: the
-        # recipe, the SDK, the EBOOT, the toolchain, the CPU or the profiles.
+        # recipe, the SDK, the EBOOT, the toolchain, the CPU or the profiles; and
+        # when the data or package folder moved, because CMakeCache.txt holds both
+        # paths and refuses to configure from another place.
         work = data / ('.b' if WINDOWS else '.build')
         for old in data.glob('.b-*' if WINDOWS else '.build-*'):
             shutil.rmtree(old, ignore_errors=True)      # random-named folders of 0.6.0 and earlier
         base = {k: v for k, v in self.build_identity(data).items() if k != 'sources'}
+        base['paths'] = [build_path_key(data), build_path_key(root)]
         try:
             if json.loads((work / 'base.json').read_text()) != base:
                 raise ValueError

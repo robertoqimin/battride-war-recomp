@@ -880,9 +880,10 @@ def main():
                         code, _ = self.runner.run([*prefix, game, dest / 'game/EBOOT.ELF'], cwd=dest,
                                                   env=env, log=log)
                     self.message('Game closed.' if code == 0 else 'Game exited (%d). Logs: %s' % (code, log_dir),
-                                 failed=code != 0)
+                                 failed=code != 0 and not self.runner.cancelled.is_set())
                 except (OSError, ImportError, ValueError) as e:
-                    self.message(str(e) + '\nLogs: ' + str(log_dir), failed=True)
+                    # Stop is the player's choice, not a failure to point at.
+                    self.message(str(e) + '\nLogs: ' + str(log_dir), failed=not self.runner.cancelled.is_set())
                 finally:
                     self.playing = False
                     self.set_busy(False)
