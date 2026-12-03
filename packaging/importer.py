@@ -47,13 +47,19 @@ def ascii_path(path):
         return Path(text)
     if not WINDOWS:
         return None
+    # One spelling per folder: MSYS2's Python joins paths with '/' when MSYSTEM is set (a launcher
+    # started from an MSYS2 shell) and with '\' otherwise, and another hash would be another link,
+    # other paths in the build directory and a full rebuild.
+    def spelling(p):
+        return p.removeprefix('\\\\?\\').replace('/', '\\').casefold()
+    text = text.replace('/', '\\')
     base = Path(os.environ.get('ProgramData') or 'C:\\ProgramData') / 'BattrideWarRecomp'
     if not str(base).isascii():
         return None
-    link = base / hashlib.sha256(text.casefold().encode()).hexdigest()[:12]
+    link = base / hashlib.sha256(spelling(text).encode()).hexdigest()[:12]
     try:
         if os.path.isjunction(link):
-            if os.path.normcase(os.readlink(link).removeprefix('\\\\?\\')) == os.path.normcase(text):
+            if spelling(os.readlink(link)) == spelling(text):
                 return link
             os.rmdir(link)                  # a junction to another folder: only the link goes
         base.mkdir(parents=True, exist_ok=True)

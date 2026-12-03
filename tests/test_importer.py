@@ -240,6 +240,7 @@ class ImporterTests(unittest.TestCase):
                 self.assertTrue(str(got).isascii());self.assertTrue(got.is_dir())
                 (accented/'x').write_text('1');self.assertEqual((got/'x').read_text(),'1')
                 self.assertEqual(m.ascii_path(accented),got)     # reused
+                self.assertEqual(m.ascii_path(str(accented).replace('\\','/')),got)  # whatever the separators
                 os.rmdir(got);self.assertTrue(accented.is_dir())  # removing the link keeps the folder
             if not m.WINDOWS:self.assertIsNone(got)
     def test_profiles_renamed_for_this_sdk_path(self):
