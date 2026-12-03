@@ -686,7 +686,10 @@ checagem do caminho antes de copiar. Os itens abaixo complementam o instalador o
 > - **Cache fora da pasta de dados:** `pipelines-*.bin` e `spirv.bin` ficam sempre em `%LOCALAPPDATA%\battride-war-port`
 >   (`vk_pc_path`, `vulkan_bridge.c`), que no Windows é a pasta de dados padrão; com outra pasta de dados, o cache
 >   continua lá.
-> - **Falta:** o zip aberto sem extrair, a matriz W3 e a assinatura (W2).
+> - **Zip aberto sem extrair:** o `BattrideWarRecomp.cmd` sozinho em `%TEMP%\Temp1_<zip>\BattrideWarRecomp`, como
+>   o Explorer faz ao abrir um arquivo de dentro do zip, mostra a caixa "Battride War Recomp" ("Extract the whole zip
+>   first...") e sai com 1, sem iniciar o Python. Simulado com o 7-Zip; o duplo clique no Explorer não foi feito.
+> - **Falta:** a matriz W3 e a assinatura (W2).
 
 Do mais barato ao mais completo:
 
