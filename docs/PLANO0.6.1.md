@@ -676,8 +676,17 @@ checagem do caminho antes de copiar. Os itens abaixo complementam o instalador o
 >   `ppu_fs.cpp`) e no `main` (código só do treino). O GCC põe o caminho do arquivo no checksum de linhas, e o SDK
 >   fica fora da pasta de build (`F:\...\stage061t` no treino, `C:\bwr061` no jogador). O perfil ainda é usado; só
 >   os chunks pesam no desempenho.
-> - **Falta:** o launcher GTK aberto de verdade (a sidebar), atualização sobre a 0.6.0 com os saves, o zip aberto
->   sem extrair, a matriz W3 e a assinatura (W2).
+> - **Launcher GTK** do pacote instalado (`--screenshot` em cada `--page`, com `APPDATA` e `LOCALAPPDATA` de teste):
+>   as cinco páginas abrem pela sidebar, sem erro. Cliques não foram testados.
+> - **Atualização sobre a 0.6.0** (cópias do pacote 0.6.0 extraído e da pasta de dados real de 18/11): o instalador
+>   por cima deixa 23.618 arquivos, os mesmos de uma instalação limpa (o `[InstallDelete]` tira os da 0.6.0). O Play
+>   reusa a importação ("Using previously imported game"), traduz e recompila (identidade de build `recipe` 3 → 4)
+>   em 26,6 min com 2 jobs. O jogo carrega o save da 0.6.0 (`LOAD dir='BLJS102200000' (new=0)`), cujos quatro
+>   arquivos continuam com o mesmo SHA-256, e roda 3 min a ~16,7 ms por quadro.
+> - **Cache fora da pasta de dados:** `pipelines-*.bin` e `spirv.bin` ficam sempre em `%LOCALAPPDATA%\battride-war-port`
+>   (`vk_pc_path`, `vulkan_bridge.c`), que no Windows é a pasta de dados padrão; com outra pasta de dados, o cache
+>   continua lá.
+> - **Falta:** o zip aberto sem extrair, a matriz W3 e a assinatura (W2).
 
 Do mais barato ao mais completo:
 
