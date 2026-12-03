@@ -212,8 +212,10 @@ MSYS2 UCRT64 on the reference laptop (no Wine cross-build was needed).
   ([PERFORMANCE.md](PERFORMANCE.md)).
 - [x] `bench_combat.py` and `pgo_train.py` run on Windows (one benchmark run
   and one training session checked).
-- [ ] The `PORT_PROFILE` sampler and huge pages (`SeLockMemoryPrivilege`) are
-  not ported.
+- [x] The `PORT_PROFILE` sampler, ported (2026-12-03): a thread samples the
+  busy threads by suspending them; `scripts/perf/win_profile.py` summarizes
+  runTaskMain ([PERFORMANCE.md](PERFORMANCE.md), "runTaskMain on Windows").
+- [ ] Huge pages (`SeLockMemoryPrivilege`) are not ported.
 
 ### 5. Launcher and importer: done
 

@@ -348,6 +348,22 @@ The translated code read `vm_base` from memory on every guest access (19,499 ref
 
 On Windows (2026-12-03, not adopted) the same option was tried with MinGW: the arena reserved by `VirtualAlloc` at 0x200000000000, `PORT_VM_FIXED_ADDR` and `PORT_VM_BASE_CONST` as on Linux (`b55dda5`, reverted). Both executables were built from the 0.6.1 package stage in the importer's layout, with its toolchain (GCC 16.2) and its PGO profiles; the one with the constant is 88.5 MB against 81.4 MB. Three interleaved pairs, STG02, 60 s, on the test laptop: average 57.4 against 57.6 fps (57.3/57.4, 57.2/58.3, 57.7/57.0), worst 5 s 53.2 against 53.4 (53.6/52.6, 53.0/54.2, 53.0/53.4), p95 20.8 against 21.0 ms, busy 13.9 against 14.6 ms (14.4/14.6, 14.2/13.9, 13.2/15.2). Neither side wins in every pair, and the average and the worst 5 s are no better: a tie, under the adoption rule. On Windows the base stays a variable.
 
+## runTaskMain on Windows (2026-12-03)
+
+`PORT_PROFILE` works on Windows too (`port/core/stubs.cpp`). There is no CPU-time signal, so a sampler thread wakes every millisecond (about 450 times a second in practice: `Sleep(1)` with the 1 ms timer resolution) and, for every thread that used at least half a millisecond of cycles since the previous wake (`QueryThreadCycleTime`), suspends it, reads its instruction pointer and the first of the top 32 stack words in the executable, and resumes it. The file adds `# image`, `# limiter` (runTaskMain's thread, taken in `frame_limiter.cpp`), `# second`, `# ticks` and `# module` lines; addresses are absolute. Symbolize with `nm -n` of the same executable and `scripts/perf/win_profile.py <samples> <nm.txt> 100` (the last 100 seconds: the fight of `bench_combat.py --seconds 100`). Shares of a thread are of the sampler's wakes, not of CPU time.
+
+Two 100 s STG02 fights, 0.6.1 package build with its profiles, GTX 1650 laptop (58.3 and 58.4 fps, busy 12.9 and 13.3 ms; the numbers below are the second, the first agrees within 0.5 points): runTaskMain busy in 83% of the wakes, a render-side thread in 101%, four more between 44% and 84%. Of runTaskMain's samples:
+
+| | Share |
+|---|---|
+| Game code (`func_*`, 768 functions; top 10 29%, top 100 79%) | 51.9% |
+| Guest reads (`vm_read*`) / stores (`__wrap_vm_write*`, `stwcx`) | 8.0% / 7.9% |
+| Indirect calls | 1.4% |
+| Other port and SDK code (frame limiter 2.4%, timebase 1.4%, pair test and palette 2.7%) | 9.7% |
+| **Outside the executable: `ntdll.dll`** | **21.1%** |
+
+Outside the executable, by the caller on the stack: `sys_timer_usleep` 6.5% (the game's frame limiter waiting at the 60 fps cap, not work), **`sys_lwmutex_lock` 3.7% and `sys_lwmutex_unlock` 2.5%**, `lv2_syscall` 1.9%, no caller found 5.4%. On Linux the lwmutex is 0.1% of the thread (profile of 02/12 in [PLANO0.6.1.md](PLANO0.6.1.md), M8). The SDK's lwmutex (`ppu_sysprx.cpp`) takes a kernel semaphore with `WaitForSingleObject(s, 0)` on every lock and gives it back with `ReleaseSemaphore` on every unlock, so even an uncontended lock is two system calls on Windows; on Linux `win32_compat.c` does the same in user space. A user-space lock (a guest-address-keyed word with `WaitOnAddress` only when contended) is the candidate, worth up to about 6% of runTaskMain's busy time.
+
 ## Anisotropic filtering (2026-11-19, adopted)
 
 16× anisotropic filtering on the guest's mipmapped, linearly filtered textures (`PORT_ANISO`, the launcher's **Texture filtering**) costs nothing measurable on the integrated Radeon in STG02: busy 18.33 against 17.87 ms and 18.20 against 17.98 ms (off against 16×), the GPU 26-27% busy either way. The ground at a distance is sharp instead of blurred; the HUD, render targets and shadow maps have no mips and are unchanged.

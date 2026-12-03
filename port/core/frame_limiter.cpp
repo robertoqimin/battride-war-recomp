@@ -32,8 +32,17 @@ extern "C" double port_frame_limiter_take_wait_ms(void)
     return (double)g_limiter_wait_ns.exchange(0, std::memory_order_relaxed) / 1e6;
 }
 
+/* runTaskMain's host thread, for the sampler's "# limiter" line (stubs.cpp). */
+extern "C" volatile unsigned long port_frame_limiter_tid;
+#ifdef _WIN32
+extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentThreadId(void);
+#endif
+
 void PORT_FN_FRAME_LIMITER(ppu_context* ctx)
 {
+#ifdef _WIN32
+    if (!port_frame_limiter_tid) port_frame_limiter_tid = GetCurrentThreadId();
+#endif
     const auto start = std::chrono::steady_clock::now();
     port_lifted_frame_limiter(ctx);
     const auto waited = std::chrono::steady_clock::now() - start;

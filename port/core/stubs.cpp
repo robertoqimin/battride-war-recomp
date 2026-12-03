@@ -369,11 +369,179 @@ static void port_pad_get_data(ppu_context* c)
  * helper thread appends "<tid> <hex rip> <hex caller>" lines to the file
  * every second (caller 0 when none was found).
  * Symbolise with nm/addr2line against the (non-PIE) executable. */
+/* The host thread id of the game's frame limiter (port/core/frame_limiter.cpp),
+ * which runs on runTaskMain; 0 until it is first called. */
+extern "C" { volatile unsigned long port_frame_limiter_tid = 0; }
 #ifdef _WIN32
-/* Not ported yet: docs/WINDOWS.md, stage 4. */
+/* Windows has no CPU-time signal: a sampler thread wakes about PORT_PROFILE_HZ
+ * times a second (default 1000; the runner sets a 1 ms timer resolution) and
+ * samples every thread of the process that used at least half of the interval
+ * in cycles (QueryThreadCycleTime) since the previous wake: it suspends the
+ * thread, reads its context and the top 32 stack words, and resumes it. Nothing
+ * is allocated or locked while a thread is suspended. A sample is therefore
+ * "this thread was busy over the last interval, and here now"; shares between
+ * threads follow from how often each was busy. Lines as on Linux, with
+ * absolute addresses; "# image <base> <text start> <text end>",
+ * "# limiter <tid>" (runTaskMain), "# second <n>" and "# ticks <wakes so far>"
+ * (one each per flush) and "# module <base> <end> <name>" lines say how to
+ * read them. */
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <tlhelp32.h>
+#include <intrin.h>
+#include <thread>
+#include <vector>
+namespace {
+struct ProfSample { uint32_t tid; uint64_t rip, tos; };
+constexpr uint32_t kProfRing = 1u << 20;
+ProfSample* s_prof_ring;
+uint32_t s_prof_head;               /* written by the sampler thread only */
+std::atomic<uint32_t> s_prof_published{0};
+std::atomic<uint32_t> s_prof_ticks{0};    /* sampler wakes so far */
+uintptr_t s_prof_text_lo, s_prof_text_hi, s_prof_image;
+struct ProfThread { DWORD tid; HANDLE h; ULONG64 cycles; };
+
+void prof_text_range(void)
+{
+    const uint8_t* base = (const uint8_t*)GetModuleHandleW(nullptr);
+    const IMAGE_NT_HEADERS* nt = (const IMAGE_NT_HEADERS*)(base + ((const IMAGE_DOS_HEADER*)base)->e_lfanew);
+    const IMAGE_SECTION_HEADER* sec = IMAGE_FIRST_SECTION(nt);
+    s_prof_image = (uintptr_t)base;
+    s_prof_text_lo = s_prof_text_hi = 0;
+    for (unsigned i = 0; i < nt->FileHeader.NumberOfSections; i++)
+        if (sec[i].Characteristics & IMAGE_SCN_MEM_EXECUTE) {
+            const uintptr_t lo = (uintptr_t)base + sec[i].VirtualAddress;
+            const uintptr_t hi = lo + sec[i].Misc.VirtualSize;
+            if (!s_prof_text_lo || lo < s_prof_text_lo) s_prof_text_lo = lo;
+            if (hi > s_prof_text_hi) s_prof_text_hi = hi;
+        }
+}
+
+/* Every other thread of the process, keeping the handles already open. */
+void prof_refresh_threads(std::vector<ProfThread>& list, DWORD self)
+{
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (snap == INVALID_HANDLE_VALUE) return;
+    std::vector<ProfThread> next;
+    THREADENTRY32 te; te.dwSize = sizeof te;
+    const DWORD pid = GetCurrentProcessId();
+    for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te)) {
+        if (te.th32OwnerProcessID != pid || te.th32ThreadID == self) continue;
+        ProfThread t = {te.th32ThreadID, nullptr, 0};
+        for (ProfThread& o : list)
+            if (o.tid == t.tid) { t = o; o.h = nullptr; break; }
+        if (!t.h) {
+            t.h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_LIMITED_INFORMATION,
+                             FALSE, t.tid);
+            if (!t.h) continue;
+            QueryThreadCycleTime(t.h, &t.cycles);
+        }
+        next.push_back(t);
+    }
+    CloseHandle(snap);
+    for (ProfThread& o : list) if (o.h) CloseHandle(o.h);   /* threads that ended */
+    list.swap(next);
+}
+
+void prof_sampler(long hz)
+{
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    const DWORD self = GetCurrentThreadId();
+    /* Cycle counts tick at the nominal (TSC) rate. */
+    LARGE_INTEGER qf, q0, q1;
+    QueryPerformanceFrequency(&qf); QueryPerformanceCounter(&q0);
+    const ULONG64 c0 = __rdtsc();
+    Sleep(100);
+    QueryPerformanceCounter(&q1);
+    const ULONG64 c1 = __rdtsc();
+    const double tsc_hz = (double)(c1 - c0) * (double)qf.QuadPart / (double)(q1.QuadPart - q0.QuadPart);
+    const ULONG64 busy = (ULONG64)(tsc_hz / hz / 2);
+    std::vector<ProfThread> threads;
+    LARGE_INTEGER freq, last_refresh, now;
+    QueryPerformanceFrequency(&freq);
+    last_refresh.QuadPart = 0;
+    const DWORD wait_ms = hz >= 1000 ? 1 : (DWORD)(1000 / hz);
+    for (;;) {
+        Sleep(wait_ms);
+        QueryPerformanceCounter(&now);
+        if (now.QuadPart - last_refresh.QuadPart > freq.QuadPart / 4) {
+            prof_refresh_threads(threads, self);
+            last_refresh = now;
+        }
+        for (ProfThread& t : threads) {
+            ULONG64 c;
+            if (!QueryThreadCycleTime(t.h, &c)) continue;
+            const ULONG64 used = c - t.cycles;
+            t.cycles = c;
+            if (used < busy) continue;
+            if (SuspendThread(t.h) == (DWORD)-1) continue;
+            CONTEXT ctx; ctx.ContextFlags = CONTEXT_CONTROL;
+            if (GetThreadContext(t.h, &ctx)) {
+                ProfSample& s = s_prof_ring[s_prof_head & (kProfRing - 1)];
+                s.tid = t.tid; s.rip = ctx.Rip; s.tos = 0;
+                const uint64_t* sp = (const uint64_t*)ctx.Rsp;
+                for (int k = 0; k < 32; k++)
+                    if (sp[k] >= s_prof_text_lo && sp[k] < s_prof_text_hi) { s.tos = sp[k]; break; }
+                s_prof_head++;
+            }
+            ResumeThread(t.h);
+        }
+        s_prof_published.store(s_prof_head, std::memory_order_release);
+        s_prof_ticks.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+/* "# module <base> <end> <name>" for every module loaded, to place the samples
+ * outside the executable. */
+void prof_write_modules(FILE* f)
+{
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, 0);
+    if (snap == INVALID_HANDLE_VALUE) return;
+    MODULEENTRY32W me; me.dwSize = sizeof me;
+    for (BOOL ok = Module32FirstW(snap, &me); ok; ok = Module32NextW(snap, &me))
+        std::fprintf(f, "# module %llx %llx %ls\n", (unsigned long long)(uintptr_t)me.modBaseAddr,
+                     (unsigned long long)((uintptr_t)me.modBaseAddr + me.modBaseSize), me.szModule);
+    CloseHandle(snap);
+}
+}
 extern "C" void port_profiler_start(void)
 {
-    if (std::getenv("PORT_PROFILE")) std::fprintf(stderr, "[port-profile] not available on Windows yet\n");
+    const char* path = std::getenv("PORT_PROFILE");
+    if (!path || !*path) return;
+    s_prof_ring = new ProfSample[kProfRing]();
+    prof_text_range();
+    const char* hz_s = std::getenv("PORT_PROFILE_HZ");
+    long hz = hz_s ? std::atol(hz_s) : 1000; if (hz < 10) hz = 10; if (hz > 1000) hz = 1000;
+    std::thread(prof_sampler, hz).detach();
+    std::string out = path;
+    std::thread([out] {
+        if (FILE* f = std::fopen(out.c_str(), "a")) {
+            std::fprintf(f, "# image %llx %llx %llx\n", (unsigned long long)s_prof_image,
+                         (unsigned long long)s_prof_text_lo, (unsigned long long)s_prof_text_hi);
+            std::fclose(f);
+        }
+        uint32_t tail = 0; unsigned long limiter = 0; unsigned second = 0;
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::seconds(1));
+            const uint32_t head = s_prof_published.load(std::memory_order_acquire);
+            if (head - tail > kProfRing) tail = head - kProfRing;
+            if (FILE* f = std::fopen(out.c_str(), "a")) {
+                std::fprintf(f, "# second %u\n# ticks %u\n", ++second,
+                             s_prof_ticks.load(std::memory_order_relaxed));
+                if (second % 30 == 5) prof_write_modules(f);
+                if (port_frame_limiter_tid != limiter) {
+                    limiter = port_frame_limiter_tid;
+                    std::fprintf(f, "# limiter %lu\n", limiter);
+                }
+                for (; tail != head; tail++) {
+                    const ProfSample& s = s_prof_ring[tail & (kProfRing - 1)];
+                    std::fprintf(f, "%u %llx %llx\n", s.tid, (unsigned long long)s.rip, (unsigned long long)s.tos);
+                }
+                std::fclose(f);
+            }
+        }
+    }).detach();
+    std::fprintf(stderr, "[port-profile] sampling busy threads at %ld Hz -> %s\n", hz, path);
 }
 #else
 #include <csignal>
