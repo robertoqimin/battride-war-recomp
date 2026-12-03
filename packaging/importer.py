@@ -828,15 +828,19 @@ class Package:
 
         They are execution counts recorded by running the translated code
         (scripts/perf/pgo_train.py), applied when compiling it on this computer,
-        and fit only the EBOOT they were trained with (one edition)."""
-        path = self.root / 'usr/share/battride/pgo'
-        try:
-            info = json.loads((path / 'profile.json').read_text())
-        except (OSError, ValueError):
-            return None
-        if info.get('sdk_commit') != self.meta['sdk_commit'] or info.get('eboot_sha256') != (elf_sha256 or self.editions[0]['elf_sha256']):
-            return None
-        return path
+        and fit only the EBOOT they were trained with (one edition): the base
+        edition's in usr/share/battride/pgo, another edition's in pgo-<title id>
+        (docs/PLANO0.6.1.md, E4)."""
+        share = self.root / 'usr/share/battride'
+        want = elf_sha256 or self.editions[0]['elf_sha256']
+        for path in [share / 'pgo', *sorted(share.glob('pgo-*'))]:
+            try:
+                info = json.loads((path / 'profile.json').read_text())
+            except (OSError, ValueError):
+                continue
+            if info.get('sdk_commit') == self.meta['sdk_commit'] and info.get('eboot_sha256') == want:
+                return path
+        return None
 
     def sources_sha256(self):
         """The port files the game build reads (BUILD_INPUTS), so a change to any of them rebuilds the game

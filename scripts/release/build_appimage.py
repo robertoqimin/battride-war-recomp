@@ -28,7 +28,7 @@ ap.add_argument('--output',type=Path,required=True)
 ap.add_argument('--stage',type=Path,default=Path('build-appimage/portable/AppDir'))
 ap.add_argument('--sdk',type=Path,help='ps3recomp git checkout (default: ../ps3recomp)')
 ap.add_argument('--ffmpeg-dir',type=Path,help='static FFmpeg from scripts/release/build_ffmpeg.sh (default: the image\'s, with its 100 libraries)')
-ap.add_argument('--pgo',type=Path,help='GCC profiles trained with scripts/perf/pgo_train.py on a build with this toolchain')
+ap.add_argument('--pgo',type=Path,action='append',help='GCC profiles trained with scripts/perf/pgo_train.py on a build with this toolchain; once per edition')
 args=ap.parse_args()
 P=Path(__file__).resolve().parents[2];S=args.stage.resolve()
 if S.exists() or args.output.exists():raise SystemExit('Choose new stage and output paths; existing files are preserved.')
@@ -90,13 +90,20 @@ appimage_toolchain.assemble(S/'usr/toolchain')
 # Optional GCC profiles: execution counts of the translated code, which the
 # player's build applies (PORT_PGO=use). They only fit the compiler, SDK and
 # EBOOT they were trained with.
+# One set per edition, matched by its EBOOT: the base edition's in usr/share/battride/pgo,
+# another's in pgo-<title id> (importer.Package.profiles; docs/PLANO0.6.1.md, E4).
 if args.pgo:
-    info=json.loads((args.pgo/'profile.json').read_text())
     gcc=subprocess.check_output([str(S/'usr/toolchain/sysroot/usr/bin/x86_64-linux-gnu-g++-11'),'-dumpfullversion'],text=True).strip()
-    if (info['gcc'],info['sdk_commit'],info['eboot_sha256'])!=(gcc,spec['sdk_commit'],edition['eboot_sha256']):
+for src in args.pgo or []:
+    info=json.loads((src/'profile.json').read_text())
+    trained_on=next((e for e in spec['editions'] if e['eboot_sha256']==info['eboot_sha256']),None)
+    if trained_on is None:raise SystemExit('The profiles in %s were trained on an EBOOT no edition has.'%src)
+    if (info['gcc'],info['sdk_commit'])!=(gcc,spec['sdk_commit']):
         raise SystemExit('The profiles in %s were trained with GCC %s, SDK %s; this build uses GCC %s, SDK %s.'
-                         %(args.pgo,info['gcc'],info['sdk_commit'],gcc,spec['sdk_commit']))
-    files=sorted(args.pgo.rglob('*.gcda'))
+                         %(src,info['gcc'],info['sdk_commit'],gcc,spec['sdk_commit']))
+    dest=S/'usr/share/battride'/('pgo' if trained_on is edition else 'pgo-'+trained_on['title_id'])
+    if dest.exists():raise SystemExit('Two --pgo sets for %s'%trained_on['title_id'])
+    files=sorted(src.rglob('*.gcda'))
     if len(files)!=info['files']:raise SystemExit('profile.json lists %d profiles, found %d'%(info['files'],len(files)))
     # The SDK sources compiled into the game keep the training machine's SDK
     # path in their profile names. Ship them under a neutral path instead of
@@ -105,11 +112,11 @@ if args.pgo:
     trained=info.get('sdk_dir','').replace('/','#')
     neutral='/ps3recomp'
     for f in files:
-        name=str(f.relative_to(args.pgo))
+        name=str(f.relative_to(src))
         if trained:name=name.replace(trained,neutral.replace('/','#'))
-        copy(f,S/'usr/share/battride/pgo'/name)
-    (S/'usr/share/battride/pgo/profile.json').write_text(json.dumps(dict(info,sdk_dir=neutral),indent=2)+'\n')
-    if any('home#' in n.name for n in (S/'usr/share/battride/pgo').iterdir()):
+        copy(f,dest/name)
+    (dest/'profile.json').write_text(json.dumps(dict(info,sdk_dir=neutral),indent=2)+'\n')
+    if any('home#' in n.name for n in dest.iterdir()):
         raise SystemExit('A profile name still carries a home directory.')
 copy(sys.executable,S/'usr/bin/python3')
 version='%d.%d'%sys.version_info[:2]

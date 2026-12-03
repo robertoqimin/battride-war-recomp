@@ -16,10 +16,11 @@ Without it, usr/toolchain/toolchain.json points at the local installation and at
 
 usage: build_windows_package.py --stage <new dir> --version 0.6.1 --sevenzip-dir <dir with 7z.exe and 7z.dll>
        (--bundle [--ffmpeg-dir <dir>] | --python <python> --ffmpeg-dir <dir with ffmpeg.exe and ffprobe.exe>)
-       [--pgo <profiles from scripts/perf/pgo_train.py>] [--toolchain C:/msys64/ucrt64] [--sdk ../ps3recomp]
+       [--pgo <profiles from scripts/perf/pgo_train.py> ...] [--toolchain C:/msys64/ucrt64] [--sdk ../ps3recomp]
 
 With --pgo the package carries GCC profiles that the player's build applies
-(PORT_PGO=use). They fit only the GCC, SDK and EBOOT they were trained with.
+(PORT_PGO=use). They fit only the GCC, SDK and EBOOT they were trained with;
+one --pgo per edition, matched by its EBOOT.
 """
 import argparse
 import hashlib
@@ -40,7 +41,8 @@ ap.add_argument('--sevenzip-dir', type=Path, required=True)
 ap.add_argument('--ffmpeg-dir', type=Path, help='small static FFmpeg from scripts/release/build_ffmpeg.sh (with --bundle: instead of MSYS2\'s)')
 ap.add_argument('--python', type=Path, help='Python with the SDK tools\' requirements (without --bundle)')
 ap.add_argument('--bundle', action='store_true', help='copy the MSYS2 toolchain, GTK and Python into the package')
-ap.add_argument('--pgo', type=Path, help='GCC profiles and profile.json from scripts/perf/pgo_train.py')
+ap.add_argument('--pgo', type=Path, action='append',
+                help='GCC profiles and profile.json from scripts/perf/pgo_train.py; once per edition')
 ap.add_argument('--toolchain', type=Path, default=Path('C:/msys64/ucrt64'))
 ap.add_argument('--sdk', type=Path, default=P.parent / 'ps3recomp')
 args = ap.parse_args()
@@ -197,13 +199,21 @@ else:
 (S / 'usr/toolchain/toolchain.json').write_text(json.dumps(toolchain, indent=2) + '\n')
 
 pgo = False
-if args.pgo:
-    info = json.loads((args.pgo / 'profile.json').read_text())
-    gcc = subprocess.check_output([str(tools / 'g++.exe'), '-dumpfullversion'], text=True).strip()
-    if (info['gcc'], info['sdk_commit'], info['eboot_sha256']) != (gcc, spec['sdk_commit'], edition['eboot_sha256']):
+gcc = subprocess.check_output([str(tools / 'g++.exe'), '-dumpfullversion'], text=True).strip()
+for src in args.pgo or []:
+    info = json.loads((src / 'profile.json').read_text())
+    # One set per edition, matched by the EBOOT it was trained on: the base edition's in
+    # usr/share/battride/pgo, another's in pgo-<title id> (importer.Package.profiles; E4).
+    trained_on = next((e for e in spec['editions'] if e['eboot_sha256'] == info['eboot_sha256']), None)
+    if trained_on is None:
+        raise SystemExit('The profiles in %s were trained on an EBOOT no edition has.' % src)
+    if (info['gcc'], info['sdk_commit']) != (gcc, spec['sdk_commit']):
         raise SystemExit('The profiles in %s were trained with GCC %s, SDK %s; this build uses GCC %s, SDK %s.'
-                         % (args.pgo, info['gcc'], info['sdk_commit'], gcc, spec['sdk_commit']))
-    files = sorted(args.pgo.rglob('*.gcda'))
+                         % (src, info['gcc'], info['sdk_commit'], gcc, spec['sdk_commit']))
+    dest = S / 'usr/share/battride' / ('pgo' if trained_on is edition else 'pgo-' + trained_on['title_id'])
+    if dest.exists():
+        raise SystemExit('Two --pgo sets for %s' % trained_on['title_id'])
+    files = sorted(src.rglob('*.gcda'))
     if len(files) != info['files']:
         raise SystemExit('profile.json lists %d profiles, found %d' % (info['files'], len(files)))
     # As in build_appimage.py: SDK sources keep the training SDK path in their
@@ -212,14 +222,14 @@ if args.pgo:
     trained = info.get('sdk_dir', '').replace(':', '_').replace('/', '#')
     neutral = '/ps3recomp'
     for f in files:
-        name = f.relative_to(args.pgo).as_posix()
+        name = f.relative_to(src).as_posix()
         if '/' in name:
             raise SystemExit('Profile below a directory (trained before the CMake prefix fix?): ' + name)
         if trained:
             name = name.replace(trained, neutral.replace('/', '#'))
-        copy(f, S / 'usr/share/battride/pgo' / name)
-    (S / 'usr/share/battride/pgo/profile.json').write_text(json.dumps(dict(info, sdk_dir=neutral), indent=2) + '\n')
-    if any('Users#' in n.name for n in (S / 'usr/share/battride/pgo').iterdir()):
+        copy(f, dest / name)
+    (dest / 'profile.json').write_text(json.dumps(dict(info, sdk_dir=neutral), indent=2) + '\n')
+    if any('Users#' in n.name for n in dest.iterdir()):
         raise SystemExit('A profile name still carries a user directory.')
     pgo = True
 

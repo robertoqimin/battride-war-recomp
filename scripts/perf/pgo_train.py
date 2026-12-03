@@ -8,9 +8,10 @@ across sessions. Afterwards profile.json records what the profiles match: the
 compiler, the SDK commit and the EBOOT. The profiles are execution counts of
 the translated game code: keep them private like the generated sources.
 
-usage: pgo_train.py --build <generate build dir> [--sessions 2]
-The game, firmware and save data are taken from the repository's game/,
-firmware/ and gamedata/ folders, as for scripts/run-vulkan.sh.
+usage: pgo_train.py --build <generate build dir> [--sessions 2] [--data <dir>]
+The game, firmware and save data are taken from the game/, firmware/ and
+gamedata/ folders of --data: the repository by default, as for
+scripts/run-vulkan.sh, or a folder with another edition's (E4).
 
 On Windows, run it from the MSYS2 UCRT64 shell with ffmpeg on PATH. A session
 ends with Ctrl+Break there, which the training build takes as SIGTERM.
@@ -58,18 +59,18 @@ def cache_value(build, name, *fallbacks):
     raise SystemExit('%s not in %s/CMakeCache.txt' % (name, build))
 
 
-def session(binary, work, seconds):
-    shutil.copytree(ROOT / 'gamedata', work / 'gamedata')
+def session(binary, work, seconds, data=ROOT):
+    shutil.copytree(data / 'gamedata', work / 'gamedata')
     pad = work / 'pad.txt'
     pad.touch()
     env = {k: v for k, v in os.environ.items() if k not in ('PAD_SCRIPT', 'PAD_AUTOPRESS', 'LD_LIBRARY_PATH')}
-    env.update(PS3_GAMEDATA_ROOT=str(work / 'gamedata'), PS3_VFS_ROOT=str(ROOT / 'game'),
-               PS3_DEV_FLASH=str(ROOT / 'firmware/dev_flash'), PS3RECOMP_VK_WINDOW='1',
+    env.update(PS3_GAMEDATA_ROOT=str(work / 'gamedata'), PS3_VFS_ROOT=str(data / 'game'),
+               PS3_DEV_FLASH=str(data / 'firmware/dev_flash'), PS3RECOMP_VK_WINDOW='1',
                PS3RECOMP_VK_GUEST_PROGRAMS='1', PAD_FILE=str(pad), PAD_STICK='128,128,128,128',
                PAD_NO_KEYBOARD='1', PAD_ALWAYS_CHANGE='1', PORT_GCM_FRAME_STATS='30')
     log_path = work / 'run.log'
     with log_path.open('w') as log:
-        proc = subprocess.Popen([str(binary), str(ROOT / 'game/EBOOT.ELF')], cwd=ROOT, env=env,
+        proc = subprocess.Popen([str(binary), str(data / 'game/EBOOT.ELF')], cwd=ROOT, env=env,
                                 stdout=log, stderr=subprocess.STDOUT, **NEW_GROUP)
         trained = False
         try:
@@ -143,6 +144,8 @@ def main():
     ap.add_argument('--build', type=Path, required=True, help='build directory configured with PORT_PGO=generate')
     ap.add_argument('--sessions', type=int, default=2)
     ap.add_argument('--seconds', type=float, default=60, help='combat time per session')
+    ap.add_argument('--data', type=Path, default=ROOT,
+                    help='folder with the game/, firmware/ and gamedata/ to train on (default: the repository)')
     args = ap.parse_args()
     build = args.build.resolve()
     if cache_value(build, 'PORT_PGO') != 'generate':
@@ -150,7 +153,8 @@ def main():
     profiles = Path(cache_value(build, 'PORT_PGO_DIR'))
     binary = build / ('kamenriderbattridewarsport.exe' if WINDOWS else 'kamenriderbattridewarsport')
     spec = json.loads((ROOT / 'recompile.json').read_text())
-    elf = hashlib.sha256((ROOT / 'game/EBOOT.ELF').read_bytes()).hexdigest()
+    data = args.data.resolve()
+    elf = hashlib.sha256((data / 'game/EBOOT.ELF').read_bytes()).hexdigest()
     if elf not in {e['eboot_sha256'] for e in spec['editions']}:
         raise SystemExit('game/EBOOT.ELF is not a decrypted EBOOT this port supports (recompile.json, editions).')
     if profiles.exists() and any(profiles.rglob('*.gcda')):
@@ -162,7 +166,7 @@ def main():
         for attempt in range(3):
             with tempfile.TemporaryDirectory(prefix='pgo-train-') as work:
                 try:
-                    session(binary, Path(work), args.seconds)
+                    session(binary, Path(work), args.seconds, data)
                     break
                 except SystemExit as e:
                     if attempt == 2 or not ('Combat not reached' in str(e) or 'stayed paused' in str(e)):

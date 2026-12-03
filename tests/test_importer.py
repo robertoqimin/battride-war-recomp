@@ -215,6 +215,21 @@ class ImporterTests(unittest.TestCase):
             (pgo/'profile.json').write_text(json.dumps({'sdk_commit':'s','eboot_sha256':'e'}))
             self.assertEqual(p.profiles(),pgo)
             self.assertTrue(p.build_identity()['pgo'])
+    def test_profiles_chosen_by_the_edition_eboot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);(root/'app').mkdir()
+            (root/'app/package.json').write_text(json.dumps({'version':'1','sdk_commit':'s','elf_sha256':'e','codecs':{}}))
+            (root/'app/disc-manifest.json').write_text('{}')
+            p=m.Package(root)
+            base=root/'usr/share/battride/pgo';base.mkdir(parents=True)
+            (base/'profile.json').write_text(json.dumps({'sdk_commit':'s','eboot_sha256':'e'}))
+            other=root/'usr/share/battride/pgo-BLJS10219';other.mkdir()
+            (other/'profile.json').write_text(json.dumps({'sdk_commit':'s','eboot_sha256':'p'}))
+            self.assertEqual(p.profiles(),base)
+            self.assertEqual(p.profiles('p'),other)
+            self.assertIsNone(p.profiles('x'))
+            (other/'profile.json').write_text(json.dumps({'sdk_commit':'old','eboot_sha256':'p'}))
+            self.assertIsNone(p.profiles('p'))
     def test_profiles_renamed_for_this_sdk_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             src=Path(tmp)/'pgo';src.mkdir()
