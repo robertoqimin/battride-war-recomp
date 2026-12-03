@@ -455,7 +455,21 @@ static bool alloc_guest_vm(void)
 {
 #ifdef _WIN32
     AddVectoredExceptionHandler(1, vm_commit_veh);
+#ifdef PORT_VM_FIXED_ADDR
+    /* The translated code has this address as a constant (PORT_VM_BASE_CONST),
+     * so the arena must be exactly here; there is no fallback. Windows puts the
+     * executable, DLLs, heaps and stacks far below 32 TB. */
+    void* const want = (void*)(uintptr_t)PORT_VM_FIXED_ADDR;
+    vm_base = (uint8_t*)VirtualAlloc(want, VM_SIZE, MEM_RESERVE, PAGE_READWRITE);
+    if (vm_base != want) {
+        if (vm_base) VirtualFree(vm_base, 0, MEM_RELEASE);
+        vm_base = nullptr;
+        fprintf(stderr, "[vm] could not reserve guest memory at %p (error %lu); this build needs "
+                        "that address (PORT_VM_FIXED=OFF builds without it)\n", want, GetLastError());
+    }
+#else
     vm_base = (uint8_t*)VirtualAlloc(NULL, VM_SIZE, MEM_RESERVE, PAGE_READWRITE);
+#endif
     ppu_vm_size = 0;              /* the whole space is backed; no OOB guard needed */
 #else
     /* No vectored exception handlers off Windows, so the arena is mapped up
