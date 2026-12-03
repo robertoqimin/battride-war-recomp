@@ -706,6 +706,20 @@ checagem do caminho antes de copiar. Os itens abaixo complementam o instalador o
 > - **Instalador sem arquivos ocultos:** o ISCC pula arquivos com o atributo Hidden, e o WinBtrfs marca todo arquivo
 >   com ponto assim; faltava o `port/.gitignore`. O `build_windows_installer.py` tira o atributo antes.
 > - **OneDrive** (Documentos redirecionado) não foi testado: o pacote e os dados ficam em `%LOCALAPPDATA%`, fora dele.
+> - **Junction duplicada (03/12, `6e31eec`):** o Python do MSYS2 junta caminhos com `/` quando `MSYSTEM` existe (o
+>   launcher aberto de um shell do MSYS2) e com `\` sem ela; o hash da junction usava o texto, então a mesma pasta
+>   ganhava outra junction, o build via outros caminhos e recompilava tudo. O hash agora usa uma grafia só.
+> - **Pasta movida quebrava a atualização (03/12, `3c9b0dd`):** o `CMakeCache.txt` guarda os caminhos da fonte e do
+>   build e recusa configurar de outro lugar ("CMakeCache.txt directory ... is different"). Com a pasta de dados ou
+>   o pacote movidos (ou a junction trocada), uma atualização que precisasse recompilar falhava no configure. O
+>   `base.json` grava os dois caminhos; se mudam, a pasta de build recomeça.
+> - **Caminho longo no instalador silencioso (03/12, `1888f4d`):** com `/DIR=` e `/VERYSILENT` a página da pasta não
+>   aparece, e a checagem de 130 não rodava: a cópia falhava no primeiro arquivo fundo ("MoveFile failed; code 3") e
+>   desfazia tudo. O `PrepareToInstall` repete a checagem: pasta de 190 caracteres recusada antes de copiar, código 7
+>   e a mensagem no log. A importação recusa a pasta de dados acima de 100 antes de qualquer trabalho.
+>   **O "caminho de 200 caracteres até a tela de título" da W4 não existe hoje:** sem a junction da W1 item 4, o
+>   pacote fica limitado a 130 e os dados a 100. A junction ASCII da W3 já tem o mecanismo; estendê-la a caminhos
+>   longos (dados acima de 100) fica como sugestão, e o jogo em si também lê a pasta de dados.
 
 Do mais barato ao mais completo:
 
@@ -963,6 +977,23 @@ recompilar por 15 a 60 minutos.
 > CPU), abrir o jogo do build incremental e tudo no Windows. Precisa de um AppImage novo (contêiner
 > `battride-build:ubuntu22.04`, `7zz` e `runtime-x86_64` oficiais, que não estão mais nesta máquina) e do ISO; o mesmo
 > AppImage serve para conferir a L1 no libadwaita 1.1.
+>
+> **Windows, 03/12** (pacote 0.6.1 instalado em `C:\Teste João Silva\Jogo Ação`, dados em `...\Dados 2`, 3 jobs,
+> `build_runner` chamado como o launcher):
+>
+> - **Só documentação, testes, launcher e versão** (`README.md`, um teste, `launcher.py`, `package.json` 0.6.1 →
+>   0.6.2): **0 s**, "Using the game already built on this computer".
+> - **Um bridge** (`vulkan_bridge.c`): **11 s** no total; a tradução veio do cache, e o ninja refez 1 objeto, a
+>   biblioteca do runtime e o link. Build completo na mesma máquina: 18–20 min.
+> - **Item 17:** o executável incremental e o de um build limpo (pasta `.b` apagada, mesmas entradas) têm o mesmo
+>   tamanho e diferem em 7 bytes: o carimbo e o checksum do cabeçalho PE e um `__DATE__ __TIME__` no `.rdata`. O
+>   jogo do incremental rodou 90 s: 5.160 quadros a ~16,6 ms, nenhuma função faltando.
+> - **Item 18** (CPU simulada no `cpu_identity`): o executável pronto é recusado e o `base.json` difere em `cpu`,
+>   então a pasta de build recomeça. Não foi feito com outra máquina de verdade.
+> - **Dois bugs achados e corrigidos** no caminho (W3 acima): a junction duplicada por `/` e `\` (`6e31eec`) e o
+>   configure que falhava depois de a pasta mudar de lugar (`3c9b0dd`).
+>
+> Falta no Linux: o item 17 e abrir o jogo do incremental, com o AppImage novo.
 
 16. Medir em três cenários, nos dois sistemas (AppImage no Linux e pacote no Windows):
 
@@ -1185,6 +1216,14 @@ por abas no cabeçalho (`Adw.ViewSwitcherTitle`) e, quando a janela fica estreit
 > testes sem jogo passam. **Falta:** rodar no libadwaita 1.1 (AppImage) e no pacote do Windows, navegar com Tab e
 > setas, trocar de página durante uma importação, e as capturas do README (`docs/images/launcher.png` é citada mas
 > nunca foi publicada; imagens não estão no `PUBLIC_FILES.txt`).
+>
+> **No pacote Windows, 03/12** (teclas mandadas pelo Windows, `SendKeys`, e capturas da janela): o Tab passa pelo
+> Install & Play e entra na sidebar; as setas trocam de página (a seleção segue o foco) e o Enter ativa a linha;
+> Shift+Tab volta ao botão. **Durante um build** (Install & Play com a pasta de build recomeçando, 268 arquivos):
+> Log, Settings e Game abriram sem parar nada, a barra seguiu (98 → 117 → 151) e o log continuou chegando. O Stop
+> pelo teclado encerrou o ninja e os compiladores, sem pasta temporária na pasta de dados. **Corrigido:** o Stop
+> acendia o aviso da linha do Log como se fosse falha; agora só uma falha de verdade acende (`3c9b0dd`). Falta: o
+> libadwaita 1.1 (AppImage) e as capturas do README.
 
 Trocar as abas por uma **sidebar fixa à esquerda**, com ícone e nome de cada página, e o conteúdo da página à direita.
 
