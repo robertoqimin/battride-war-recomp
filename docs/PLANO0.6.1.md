@@ -328,7 +328,7 @@ Estas ideias não dependem do port do infamous2. Saem do profile do Battride e d
 > **Feito em 29/11, ligado por padrão** (`PORT_PPU_LOOKUP_CACHE=0` desliga). Chaves de um contador, inserção só no fim
 > e lista duplamente encadeada: o acerto é conferido em O(1). `check`: 10 milhões de buscas, 0 diferenças, 99,98%
 > respondidas pelo cache. Seis pares sem PGO: pior 5 s 42,6 → 43,7 fps (todas as partidas com cache acima de todas
-> sem); ajustado pelos desenhos, −0,87 ms por quadro (~4,6%). Premium: `check` com 5 milhões de buscas, 0 diferenças. Falta medir com PGO.
+> sem); ajustado pelos desenhos, −0,87 ms por quadro (~4,6%). Premium: `check` com 5 milhões de buscas, 0 diferenças. **Com PGO (07/12, Windows):** veja a nota depois das folhas vetoriais.
 > Detalhes em `docs/PERFORMANCE.md`; teste em `tests/test_ppu_lookup.sh`.
 
 A busca é limitada por latência, então o caminho é **não andar pela lista**. Em vez de invalidar o cache em toda
@@ -350,7 +350,7 @@ com um contador de geração.
 > **`func_0042D188` feita em 29/11, ligada por padrão** (`PORT_PPU_PAIR_TEST=0` desliga). 89,3% dos pares saem antes de
 > salvar registradores; `check`: 32 milhões, 0 diferenças; 400 mil pares sorteados contra a original. Cinco pares sem
 > PGO: pior 5 s 43,8 → 45,2 fps (todas as partidas acima de todas sem); ajustado pelos desenhos, de 0,3 a 0,5 ms por
-> quadro. Premium: `check` com 35 milhões, 0 diferenças. Falta medir com PGO. 
+> quadro. Premium: `check` com 35 milhões, 0 diferenças. **Com PGO (07/12, Windows):** veja a nota depois das folhas vetoriais.
 > **Laço da paleta de ossos da `func_005AAC60` feito em 29/11, ligado por padrão** (`PORT_PPU_PALETTE=0` desliga; só
 > vale depois de gerar o código de novo). `check`: 6,2 milhões de ossos na normal e 6,5 na Premium, 0 diferenças. Cinco
 > pares sem PGO: pior 5 s 45,4 → 46,1 fps (melhor em quatro, igual em um), média dentro do ruído; a função caiu de 3,9%
@@ -360,8 +360,14 @@ com um contador de geração.
 > **Folhas vetoriais reescritas na geração, 29/11, ligadas por padrão** (`scripts/build/vector_leaf.py`;
 > `PORT_PPU_VECTOR=0` desliga; só vale depois de gerar o código de novo). 20 funções por edição, 12,2% da thread, com os
 > registradores em variáveis locais e os vetores na ordem do processador. `check`: 38 milhões de chamadas em cada
-> edição, 0 diferenças. Cinco pares sem PGO: pior 5 s 46,0 → 50,4 fps, −1,28 ms por quadro (−7,4%). Falta medir com
-> PGO.
+> edição, 0 diferenças. Cinco pares sem PGO: pior 5 s 46,0 → 50,4 fps, −1,28 ms por quadro (−7,4%).
+>
+> **Medido com PGO em 07/12 (Windows, GTX 1650, STG02):** os quatro juntos (cache do M1, teste de par, paleta e
+> folhas vetoriais), comparados com perfis treinados com tudo desligado (`PORT_PPU_NATIVE=0`) e rodando desligado:
+> busy 17,03 → 13,95 ms (−18%), 55,5 → 57,6 fps, pior 5 s 50,2 → 53,5, p95 22,2 → 20,8 ms, melhor nos três pares.
+> Sem PGO valiam cerca de 3 ms por quadro; com PGO, 3,1. Um de cada vez, no binário do pacote (que exagera, porque o
+> fallback fica frio no PGO): paleta e folhas vetoriais pesam mais, depois o teste de par e o cache, todos positivos.
+> Detalhes em `docs/PERFORMANCE.md`.
 >
 > **Também as que chamam outras, 29/11.** Mais 23 funções por edição (43 no total). Sem `check` no jogo (o que as
 > chamadas fazem não se desfaz): o sorteio compara o contexto inteiro em cada chamada, 48 mil execuções por edição, 0

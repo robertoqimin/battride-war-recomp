@@ -348,6 +348,22 @@ The translated code read `vm_base` from memory on every guest access (19,499 ref
 
 On Windows (2026-12-03, not adopted) the same option was tried with MinGW: the arena reserved by `VirtualAlloc` at 0x200000000000, `PORT_VM_FIXED_ADDR` and `PORT_VM_BASE_CONST` as on Linux (`b55dda5`, reverted). Both executables were built from the 0.6.1 package stage in the importer's layout, with its toolchain (GCC 16.2) and its PGO profiles; the one with the constant is 88.5 MB against 81.4 MB. Three interleaved pairs, STG02, 60 s, on the test laptop: average 57.4 against 57.6 fps (57.3/57.4, 57.2/58.3, 57.7/57.0), worst 5 s 53.2 against 53.4 (53.6/52.6, 53.0/54.2, 53.0/53.4), p95 20.8 against 21.0 ms, busy 13.9 against 14.6 ms (14.4/14.6, 14.2/13.9, 13.2/15.2). Neither side wins in every pair, and the average and the worst 5 s are no better: a tie, under the adoption rule. On Windows the base stays a variable.
 
+## The 29/11 native code with PGO (Windows, 2026-12-07)
+
+The M1 lookup cache, the M2 pair test, the bone-palette loop and the rewritten vector functions (`ppu_native.cpp`, `palette_native.cpp`, `vector_leaf.cpp`) were each measured without PGO when they went in. All four keep the lifted code as a fallback behind an environment switch, so a PGO build can run either way; but its profiles were trained with them on, and the fallback is then code the compiler laid out as cold. GTX 1650 laptop, STG02, 60 s, sources of the 0.6.1 package.
+
+**Fair comparison:** the same sources trained with everything off (`PORT_PPU_NATIVE=0`, two `pgo_train.py` sessions, 96 profiles) and run off, against the package's profiles run on. Three interleaved pairs:
+
+| Pair | Off, trained off: avg / worst 5 s / busy | On, trained on: avg / worst 5 s / busy |
+|---|---|---|
+| 1 | 55.2 / 49.4 / 16.92 ms | 57.8 / 53.6 / 12.99 ms |
+| 2 | 55.9 / 50.8 / 16.99 ms | 57.5 / 53.2 / 14.17 ms |
+| 3 | 55.5 / 50.4 / 17.17 ms | 57.6 / 53.8 / 14.70 ms |
+
+On is better in every pair: busy 17.03 → 13.95 ms (−18%), 55.5 → 57.6 fps, worst 5 s 50.2 → 53.5, p95 22.2 → 20.8 ms. Without PGO the four together were worth about 3 ms a frame; with PGO, 3.1. They stay on.
+
+**Each one off in the package's PGO build** (switches on one binary, six conditions in turn, three rounds): busy 13.81 ms with all on, 19.74 with all off, and one at a time off: lookup cache 14.95, pair test 15.07, palette 16.94, vector functions 15.98 (fps 57.7, 50.4, 57.2, 56.8, 55.4, 56.6). These overstate each one: all off costs 5.9 ms here against 3.1 in the fair comparison, so about half of the difference is the cold fallback. The order is the useful part: palette and vector functions first, then pair test and lookup cache, all positive.
+
 ## runTaskMain on Windows (2026-12-03)
 
 `PORT_PROFILE` works on Windows too (`port/core/stubs.cpp`). There is no CPU-time signal, so a sampler thread wakes every millisecond (about 450 times a second in practice: `Sleep(1)` with the 1 ms timer resolution) and, for every thread that used at least half a millisecond of cycles since the previous wake (`QueryThreadCycleTime`), suspends it, reads its instruction pointer and the first of the top 32 stack words in the executable, and resumes it. The file adds `# image`, `# limiter` (runTaskMain's thread, taken in `frame_limiter.cpp`), `# second`, `# ticks` and `# module` lines; addresses are absolute. Symbolize with `nm -n` of the same executable and `scripts/perf/win_profile.py <samples> <nm.txt> 100` (the last 100 seconds: the fight of `bench_combat.py --seconds 100`). Shares of a thread are of the sampler's wakes, not of CPU time.
