@@ -290,8 +290,12 @@ there.
   file is 124 below it; Windows stops at 260); the build says so first.
 - [x] Portable zip of the `--bundle` package, and the player's guide with
   SmartScreen, Defender and Smart App Control: `docs/WINDOWS_PACKAGE.md`.
-- [ ] An installer (Inno Setup, not installed here), and trimming the 2.8 GB
-  (clang or gcc for C only, unused GTK modules, ffplay).
+- [x] An installer (`scripts/release/build_windows_installer.py`, Inno Setup
+  6.7.3, 307 MB): per user, no administrator, path checked before copying,
+  updates in place, uninstall that asks about the data folder. Tested end to
+  end in [PLANO0.6.1.md](PLANO0.6.1.md) (W1, W3); its icon on 2026-12-07.
+- [ ] Trimming the 2.8 GB (clang or gcc for C only, unused GTK modules,
+  ffplay).
 
 ### 7. Test matrix and beta: started
 

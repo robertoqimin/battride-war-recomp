@@ -1,5 +1,5 @@
 ; Battride War Recomp: Windows installer (Inno Setup 6). A template: scripts/release/build_windows_installer.py
-; fills in @VERSION@, @STAGE@ and @MAXPATH@ and runs ISCC.exe. It installs exactly the stage the zip is made of
+; fills in @VERSION@, @STAGE@, @MAXPATH@ and @ICON@ and runs ISCC.exe. It installs exactly the stage the zip is made of
 ; (scripts/release/build_windows_package.py), per user and without administrator rights; docs/ROADMAP.md.
 
 [Setup]
@@ -22,6 +22,10 @@ SolidCompression=yes
 LZMAUseSeparateProcess=yes
 OutputBaseFilename=BattrideWarRecomp-v@VERSION@-windows-setup
 UninstallDisplayName=Battride War Recomp
+; packaging/windows/battride-recomp.ico (scripts/release/make_windows_icon.py): the setup program, the shortcuts
+; and the entry in "Installed apps". It is installed beside the package, not in the stage the zip is made of.
+SetupIconFile=@ICON@
+UninstallDisplayIcon={app}\BattrideWarRecomp.ico
 LicenseFile=@STAGE@\usr\share\licenses\port\LICENSE
 ; Room for the import (the disc's files) and the build, beside the package itself.
 ExtraDiskSpaceRequired=8589934592
@@ -35,10 +39,11 @@ Type: files; Name: "{app}\BattrideWarRecomp.cmd"
 
 [Files]
 Source: "@STAGE@\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "@ICON@"; DestDir: "{app}"; DestName: "BattrideWarRecomp.ico"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Battride War Recomp"; Filename: "{app}\BattrideWarRecomp.cmd"; WorkingDir: "{app}"; Flags: runminimized
-Name: "{userdesktop}\Battride War Recomp"; Filename: "{app}\BattrideWarRecomp.cmd"; WorkingDir: "{app}"; Flags: runminimized; Tasks: desktopicon
+Name: "{group}\Battride War Recomp"; Filename: "{app}\BattrideWarRecomp.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\BattrideWarRecomp.ico"; Flags: runminimized
+Name: "{userdesktop}\Battride War Recomp"; Filename: "{app}\BattrideWarRecomp.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\BattrideWarRecomp.ico"; Flags: runminimized; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked

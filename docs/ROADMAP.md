@@ -32,8 +32,11 @@ the player builds does not change.
   launcher saying so after the copy.
 - **Shortcuts:** Start menu, desktop optional. They point at
   `BattrideWarRecomp.cmd` with a minimized window, so no console flashes; a
-  small native stub can replace the `.cmd` later. The package needs an icon
-  (`.ico`); none exists yet.
+  small native stub can replace the `.cmd` later. The icon is
+  `packaging/windows/battride-recomp.ico`, drawn from the AppImage's SVG
+  (`packaging/battride-recomp.svg`) by `scripts/release/make_windows_icon.py`;
+  the installer puts it beside the package for the shortcuts and "Installed
+  apps" and uses it for the setup program itself (done 2026-12-07).
 - **Updates:** a fixed `AppId`, so a newer installer replaces the old one in
   place. `[InstallDelete]` empties the package folder first: the package has
   thousands of files and a stale one from an older MSYS2 could be loaded.
@@ -53,7 +56,8 @@ the player builds does not change.
   `scripts/release/build_windows_installer.py --stage <stage> --version <v>`:
   checks the stage, fills in version and paths, runs `ISCC.exe`, writes the
   `.exe` and its `.sha256` (well under GitHub's 2 GiB limit).
-- An icon for the launcher, shortcuts and installer.
+- An icon for the shortcuts and installer (done; the launcher window still
+  shows Python's).
 - Inno Setup's own stub ends up inside the `.exe`: add it to
   `THIRD_PARTY_NOTICES.md` and `CREDITS.md` (Inno Setup licence).
 - [WINDOWS_PACKAGE.md](WINDOWS_PACKAGE.md) and the README: install, update and

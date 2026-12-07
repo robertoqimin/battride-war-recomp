@@ -652,7 +652,12 @@ checagem do caminho antes de copiar. Os itens abaixo complementam o instalador o
 >   sem administrador, `{localappdata}\Programs\BattrideWarRecomp`, recusa pasta acima de 130, atualização que
 >   esvazia só `app/` e `usr/`, desinstalação que pergunta pela pasta de dados com Não como padrão, LZMA2 sólido).
 >   Testado com um ISCC falso (`tests/test_windows_installer.py`) e, em 02/12, com o ISCC 6.7.3 real (abaixo);
->   falta o ícone e os testes da ROADMAP.
+>   falta o ícone e os testes da ROADMAP. **Ícone (07/12):** `packaging/windows/battride-recomp.ico`, feito do SVG do
+>   AppImage (agora `packaging/battride-recomp.svg`) por `scripts/release/make_windows_icon.py` (rsvg-convert, 9
+>   tamanhos de 16 a 256 em PNG). O instalador o usa no setup, nos atalhos e em "Aplicativos instalados"; ele fica
+>   ao lado do pacote, fora do stage do zip. Instalador de 307 MB instalado por cima da instalação de teste da W3:
+>   o ícone aparece no `.exe`, no atalho do Menu Iniciar e no `DisplayIcon`, e o atalho abre o launcher. A janela do
+>   launcher continua com o ícone do Python.
 > - **Para a S1 no Windows:** o toolchain leva 963 MB descompactados de bibliotecas estáticas (`.a`): librsvg 172 MB,
 >   PyImath 89, openblas 59, as do clang, x265... Cortar pede saber de que pacote vem cada uma (pacman, no Windows).
 >   `--ffmpeg-dir` agora também vale com `--bundle` e tira o `ffmpeg` do MSYS2 (e o que só ele puxa) do pacote.

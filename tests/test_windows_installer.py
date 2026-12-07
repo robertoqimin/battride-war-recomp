@@ -57,6 +57,11 @@ class InstallerTests(unittest.TestCase):
         self.assertIn('Source: "%s\\*"' % self.stage, text)
         self.assertRegex(text, r'MaxPath = 130;')
         self.assertIn('PrivilegesRequired=lowest', text)
+        # The icon: the setup program, the shortcuts and "Installed apps".
+        icon = ROOT / 'packaging/windows/battride-recomp.ico'
+        self.assertIn('SetupIconFile=%s' % icon, text)
+        self.assertIn('Source: "%s"; DestDir: "{app}"; DestName: "BattrideWarRecomp.ico"' % icon, text)
+        self.assertEqual(text.count('IconFilename: "{app}\\BattrideWarRecomp.ico"'), 2)
         # Updates do not delete the data folder, only the package's own folders.
         deletes = [l for l in text.split('[InstallDelete]')[1].split('[Files]')[0].splitlines() if l.startswith('Type:')]
         self.assertTrue(deletes and all('{app}\\' in l for l in deletes), deletes)

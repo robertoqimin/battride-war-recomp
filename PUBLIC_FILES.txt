@@ -29,6 +29,7 @@ include/port_ppu_native.h
 include/port_ppu_store_gate.h
 include/port_vector_leaf.h
 include/ppu_vmx.h
+packaging/battride-recomp.svg
 packaging/discs/BLJS10219.json
 packaging/graphics_probe.c
 packaging/importer.py
@@ -39,6 +40,7 @@ packaging/linux/glslang-compat/include/glslang/Public/ResourceLimits.h
 packaging/linux/rpcs3.json
 packaging/windows/rpcs3-windows.json
 packaging/windows/installer.iss
+packaging/windows/battride-recomp.ico
 patches/ps3recomp/0001-spu-helpers-sse41-byte-rotates.patch
 patches/ps3recomp/0002-vulkan-backend-on-windows.patch
 port/audio/audio_bridge.c
@@ -93,6 +95,7 @@ scripts/release/build_windows_package.py
 scripts/release/collect_sources.py
 scripts/release/collect_windows_sources.py
 scripts/release/compare_profiles.py
+scripts/release/make_windows_icon.py
 scripts/release/disc_delta.py
 scripts/release/long_paths.py
 scripts/run-vulkan.sh

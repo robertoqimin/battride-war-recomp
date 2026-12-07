@@ -22,6 +22,7 @@ sys.path.insert(0, str(P / 'packaging'))
 from importer import WINDOWS_PACKAGE_PATH_MAX  # noqa: E402
 
 MAX_PATH = 259
+ICON = P / 'packaging/windows/battride-recomp.ico'   # scripts/release/make_windows_icon.py
 HIDDEN = 0x2   # FILE_ATTRIBUTE_HIDDEN
 
 
@@ -66,6 +67,8 @@ def main():
     if WINDOWS_PACKAGE_PATH_MAX + 1 + depth > MAX_PATH:
         raise SystemExit('%s is %d characters below the package: in a folder of %d it passes %d; cut the stage '
                          '(scripts/release/long_paths.py)' % (longest, depth, WINDOWS_PACKAGE_PATH_MAX, MAX_PATH))
+    if not ICON.is_file():
+        raise SystemExit('%s is missing: run scripts/release/make_windows_icon.py' % ICON)
     out = args.out.resolve()
     exe = out / ('BattrideWarRecomp-v%s-windows-setup.exe' % args.version)
     if exe.exists():
@@ -75,7 +78,7 @@ def main():
         unhide(stage)
     script =(P / 'packaging/windows/installer.iss').read_text()
     script = (script.replace('@VERSION@', args.version).replace('@STAGE@', str(stage))
-              .replace('@MAXPATH@', str(WINDOWS_PACKAGE_PATH_MAX)))
+              .replace('@MAXPATH@', str(WINDOWS_PACKAGE_PATH_MAX)).replace('@ICON@', str(ICON)))
     with tempfile.TemporaryDirectory() as tmp:
         iss = Path(tmp) / 'installer.iss'
         iss.write_text(script, encoding='utf-8-sig')       # ISCC reads UTF-8 with a BOM
