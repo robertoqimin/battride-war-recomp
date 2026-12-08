@@ -300,7 +300,10 @@ there.
   pick of the first dedicated GPU, or a GPU by name, which the launcher turns
   into `PS3RECOMP_VK_DEVICE` in the order `graphics-probe` lists them before
   each start (a name survives a driver changing Vulkan's order).
-- [ ] MangoHud and GameMode are hidden (Linux tools).
+- [x] MangoHud and GameMode are hidden (Linux tools), by decision: Windows has
+  no per-program equivalent to start the game through. Its own Game Mode is a
+  system setting, on by default, and the frame-rate overlays of the GPU drivers
+  and of the Xbox Game Bar work without the launcher.
 
 ### 6. Packaging and licences: mostly done
 
