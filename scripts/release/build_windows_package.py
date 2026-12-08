@@ -63,6 +63,17 @@ BUNDLE = ('gcc', 'clang', 'lld', 'binutils', 'cmake', 'ninja', 'pkgconf', 'SDL2'
 SKIP_DIRS = ('share/doc/', 'share/man/', 'share/info/', 'share/gtk-doc/', 'share/locale/',
              'include/clang/', 'include/clang-c/', 'share/cmake/Help/', 'share/gir-1.0/', 'share/icons/AdwaitaLegacy/')
 SKIP_PATTERN = re.compile(r'^include/c\+\+/[^/]+/ext/pb_ds/|^lib/python3\.\d+/(idlelib|ensurepip)/')
+# Static and import libraries (lib/*.a, lib/*.dll.a) only from the packages the game's build links: the
+# runtime and Windows import libraries (crt, GCC's), SDL2, glslang and SPIRV-Tools, and Vulkan's. Every other
+# package is there for its DLLs or programs; its .a files would only link new programs against it (clang's
+# libclang*.a and LLVM's, 300 MB; librsvg's, 172 MB). About 640 MB of the 833.
+LINK_PACKAGES = {'crt', 'headers', 'gcc', 'libgcc', 'libstdc++', 'cc-libs', 'libwinpthread', 'winpthreads', 'zlib',
+                 'SDL2', 'glslang', 'spirv-tools', 'vulkan-headers', 'vulkan-loader', 'windows-default-manifest'}
+# Programs that come with a needed package and that nothing runs: the launcher, the importer, generate.py and the
+# build call python, cmake, ninja, the compilers and binutils; the package's own build runs GTK's cache tools.
+SKIP_BIN = re.compile(r'^bin/(ctest|cpack|cstool|rsvg-convert|sqlite3|sqlite3_analyzer|sqldiff|dbhash|show(db|journal|'
+                      r'stat4|wal)|gst-[a-z-]+-1\.0|gtk4-(demo|demo-application|widget-factory|node-editor|'
+                      r'print-editor|rendernode-tool|image-tool|path-tool|builder-tool))\.exe$|^bin/sqlite3_analyzer\.sh$')
 S = args.stage.resolve()
 if S.exists():
     raise SystemExit('Choose a new stage directory; existing files are preserved.')
@@ -155,9 +166,10 @@ if args.bundle:
             dep = dep.split('>')[0].split('<')[0].split('=')[0]
             if dep.startswith('mingw-w64-ucrt-x86_64-') and dep not in seen:
                 todo.append(dep)
-    copied, size = 0, 0
+    copied, size, left_out = 0, 0, 0
     for name in sorted(packages):
         listing = subprocess.run([str(pacman), '-Ql', name], capture_output=True, text=True, check=True).stdout
+        links = name[len('mingw-w64-ucrt-x86_64-'):] in LINK_PACKAGES
         for line in listing.splitlines():
             rel = line.split(' ', 1)[1].lstrip('/')
             if not rel.startswith('ucrt64/') or rel.endswith('/'):
@@ -165,6 +177,10 @@ if args.bundle:
             inside = rel[len('ucrt64/'):]
             if (inside.startswith(SKIP_DIRS) or SKIP_PATTERN.match(inside) or '/__pycache__/' in inside
                     or '/site-packages/' not in inside and '/test/' in inside):
+                continue
+            if (SKIP_BIN.match(inside) or not links and inside.startswith('lib/') and inside.endswith('.a')
+                    and not inside.startswith('lib/clang/')):
+                left_out += (msys_root / rel).stat().st_size if (msys_root / rel).is_file() else 0
                 continue
             src = msys_root / rel
             if src.is_file():
@@ -191,7 +207,8 @@ if args.bundle:
         listed.append({'name': name, 'version': fields['VERSION'], 'base': fields.get('BASE', name),
                        'license': fields.get('LICENSE', '')})
     (S / 'usr/toolchain/packages.json').write_text(json.dumps(listed, indent=1) + '\n')
-    print('Toolchain: %d MSYS2 packages, %d files, %.0f MB' % (len(packages), copied, size / 1e6), flush=True)
+    print('Toolchain: %d MSYS2 packages, %d files, %.0f MB (%.0f MB of libraries and programs left out)'
+          % (len(packages), copied, size / 1e6, left_out / 1e6), flush=True)
     toolchain = {'bin': 'ucrt64/bin', 'python': 'ucrt64/bin/python.exe'}
 else:
     # This computer's MSYS2 and the given Python.
