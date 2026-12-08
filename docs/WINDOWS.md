@@ -190,7 +190,16 @@ MSYS2 UCRT64 on the reference laptop (no Wine cross-build was needed).
   saves, keyboard and mouse, XInput controller, display modes, FSR, internal
   resolution.
 - [x] STG02 completed by hand.
-- [ ] A session longer than 30 minutes (the longest so far: 13).
+- [x] A session longer than 30 minutes (2026-12-07): the player's build of the
+  0.6.1 package (compiled by the launcher on 03/12), GTX 1650, 33 minutes in
+  all, 31 of them fighting in STG02 under `bench_combat.py --seconds 1860`
+  (scripted attacks, tutorials closed) until the mission ended. No crash or
+  stall; 58.1 fps, worst 5 s 43.6, p95 20.9 ms, 1,137 of about 108,000 frames
+  over 33 ms, the longest 80 ms (the 0.5-0.8 s frames were loading, before
+  the fight). By five minutes: 58.7, 53.5 (the crowded first wave, up to 962
+  draws), then 58.6 and 59.2 fps for 20 minutes. No growth: private memory
+  949 MB at 3.5 min and 951.5 MB at 32 min, handles about 3,556, 47 threads
+  (sampled every 30 s).
 - [ ] Exclusive fullscreen (only borderless was exercised).
 
 ### 4. Performance: mostly done
