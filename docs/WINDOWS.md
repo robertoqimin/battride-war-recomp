@@ -345,9 +345,18 @@ there.
   on `PATH`: `--check`, `--import-only` from the ISO into a new data folder
   (build with 2 jobs in 29 min, the same profile warnings as the previous
   stage), the launcher window, and STG02 60 s: 57.9 fps, worst 5 s 53.8.
+- [x] Third pass: no second copies of binutils (`x86_64-w64-mingw32/bin`; GCC
+  uses those in `bin/`) and no GStreamer plugins: the stage at 901 MB. Its
+  installer is 150 MB (was 307), installed over the W3 test install
+  (folder with spaces and accents, 13,513 files: the stage's plus the icon
+  and the uninstaller). From that installed copy, with only the Windows
+  folders on `PATH`: `--check`, import and build from the ISO in 28 min (2
+  jobs, the same profile warnings), STG02 60 s at 57.3 fps, worst 5 s 53.8.
+- [x] Keyboard: Tab and Shift+Tab move the focus (ring shown), the arrows and
+  Enter switch the five pages (Windows package).
 - [ ] Still possible: one compiler for both languages (needs C profiles from
-  GCC), GTK modules the launcher does not load, and duplicate copies of the
-  binutils programs in `bin/` and `x86_64-w64-mingw32/bin/`.
+  GCC). Not tested: switching pages during an import, and the taskbar
+  grouping under the installed shortcut.
 
 ### 7. Test matrix and beta: started
 

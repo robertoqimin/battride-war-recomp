@@ -77,6 +77,8 @@ LINK_PACKAGES = {'crt', 'headers', 'gcc', 'libgcc', 'libstdc++', 'cc-libs', 'lib
 # other clang tool, no prefixed or second name of the GCC drivers, no gcov, and no cc1 (GCC's C) or lto1 (no
 # -flto). libclang.dll is clang's C API, which no program here imports. Header files only from LINK_PACKAGES,
 # and none of the Windows umbrella import libraries (onecore, windowsapp...), which the build never names.
+# x86_64-w64-mingw32/bin holds second copies of binutils' programs: GCC falls back to the ones in bin/, which the
+# build's PATH starts with. GStreamer's plugins would only play media, which the launcher never does.
 SKIP_BIN = re.compile(r'^bin/(ctest|cpack|cstool|rsvg-convert|sqlite3|sqlite3_analyzer|sqldiff|dbhash|show(db|journal|'
                       r'stat4|wal)|gst-[a-z-]+-1\.0|gtk4-(demo|demo-application|widget-factory|node-editor|'
                       r'print-editor|rendernode-tool|image-tool|path-tool|builder-tool)|clang-[a-z-]+|clang\+\+|'
@@ -84,7 +86,7 @@ SKIP_BIN = re.compile(r'^bin/(ctest|cpack|cstool|rsvg-convert|sqlite3|sqlite3_an
                       r'^bin/(sqlite3_analyzer\.sh|git-clang-format(\.bat)?|libclang\.dll)$|'
                       r'^lib/gcc/x86_64-w64-mingw32/[^/]+/(cc1|lto1)\.exe$|'
                       r'^lib/lib(onecore|onecoreuap|windowsapp|windowscoreheadless|mincore|nanosrv|wsmsvc)[a-z0-9_]*\.a$|'
-                      r'^share/vulkan/registry/|^(lib|share)/terminfo/')
+                      r'^share/vulkan/registry/|^(lib|share)/terminfo/|^x86_64-w64-mingw32/bin/|^lib/gstreamer-1\.0/')
 S = args.stage.resolve()
 if S.exists():
     raise SystemExit('Choose a new stage directory; existing files are preserved.')
