@@ -331,9 +331,20 @@ there.
   new data folder (import, translation, build with 3 jobs in 23 min, 0 files
   without a profile); the built game with only the package's tools on `PATH`,
   STG02 60 s: 57.7 fps, worst 5 s 53.0, p95 20.7 ms, as the full package's.
-- [ ] More of the same: the C compiler is clang and C++ is g++, so both stay;
-  one compiler for both, the GTK modules the launcher does not load, and the
-  476 MB of `.exe` and 405 MB of `.dll` are the next places to look.
+- [x] Second pass (2026-12-08): no `lld` (clang links with binutils' `ld`), no
+  `libclang.dll` (no program imports it), no `cc1.exe` (the C compiler is
+  clang) or `lto1.exe` (no `-flto`), only `clang`, `g++` and `gcc` of the
+  compiler drivers (no prefixed copies, other clang tools or gcov), headers only
+  from the linked packages, none of the Windows umbrella import libraries
+  (onecore, windowsapp...), no Tcl/Tk (only tkinter used them), no Vulkan XML
+  registry or terminfo: 990 MB left out in all, the stage from 1,228 to 923 MB
+  (121 packages, 11,252 files). Checked as before, with only the Windows folders
+  on `PATH`: `--check`, `--import-only` from the ISO into a new data folder
+  (build with 2 jobs in 29 min, the same profile warnings as the previous
+  stage), the launcher window, and STG02 60 s: 57.9 fps, worst 5 s 53.8.
+- [ ] Still possible: one compiler for both languages (needs C profiles from
+  GCC), GTK modules the launcher does not load, and duplicate copies of the
+  binutils programs in `bin/` and `x86_64-w64-mingw32/bin/`.
 
 ### 7. Test matrix and beta: started
 

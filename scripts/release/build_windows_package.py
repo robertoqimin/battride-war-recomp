@@ -51,7 +51,7 @@ if args.bundle == bool(args.python):
 if args.python and not args.ffmpeg_dir:
     ap.error('--python needs --ffmpeg-dir')
 # What the package needs from MSYS2 UCRT64; pacman adds their dependencies.
-BUNDLE = ('gcc', 'clang', 'lld', 'binutils', 'cmake', 'ninja', 'pkgconf', 'SDL2', 'vulkan-headers', 'glslang',
+BUNDLE = ('gcc', 'clang', 'binutils', 'cmake', 'ninja', 'pkgconf', 'SDL2', 'vulkan-headers', 'glslang',
           'spirv-tools', 'python', 'python-capstone', 'python-pycryptodome', 'python-gobject', 'gtk4',
           'libadwaita', 'adwaita-icon-theme') + (() if args.ffmpeg_dir else ('ffmpeg',))
 # With --ffmpeg-dir (scripts/release/build_ffmpeg.sh, run in UCRT64) the package takes that small static FFmpeg
@@ -62,7 +62,9 @@ BUNDLE = ('gcc', 'clang', 'lld', 'binutils', 'cmake', 'ninja', 'pkgconf', 'SDL2'
 # icon theme (every icon the launcher names is in Adwaita). Deepest path left: 112 characters below the package.
 SKIP_DIRS = ('share/doc/', 'share/man/', 'share/info/', 'share/gtk-doc/', 'share/locale/',
              'include/clang/', 'include/clang-c/', 'share/cmake/Help/', 'share/gir-1.0/', 'share/icons/AdwaitaLegacy/')
-SKIP_PATTERN = re.compile(r'^include/c\+\+/[^/]+/ext/pb_ds/|^lib/python3\.\d+/(idlelib|ensurepip)/')
+SKIP_PATTERN = re.compile(r'^include/c\+\+/[^/]+/ext/pb_ds/|^lib/python3\.\d+/(idlelib|ensurepip|tkinter|turtledemo)/')
+# Tcl/Tk come only for Python's tkinter, which nothing imports.
+SKIP_PACKAGES = {'tcl', 'tk'}
 # Static and import libraries (lib/*.a, lib/*.dll.a) only from the packages the game's build links: the
 # runtime and Windows import libraries (crt, GCC's), SDL2, glslang and SPIRV-Tools, and Vulkan's. Every other
 # package is there for its DLLs or programs; its .a files would only link new programs against it (clang's
@@ -71,9 +73,18 @@ LINK_PACKAGES = {'crt', 'headers', 'gcc', 'libgcc', 'libstdc++', 'cc-libs', 'lib
                  'SDL2', 'glslang', 'spirv-tools', 'vulkan-headers', 'vulkan-loader', 'windows-default-manifest'}
 # Programs that come with a needed package and that nothing runs: the launcher, the importer, generate.py and the
 # build call python, cmake, ninja, the compilers and binutils; the package's own build runs GTK's cache tools.
+# The build runs clang for C and g++ for C++ (packaging/importer.py), and clang links with binutils' ld: so no
+# other clang tool, no prefixed or second name of the GCC drivers, no gcov, and no cc1 (GCC's C) or lto1 (no
+# -flto). libclang.dll is clang's C API, which no program here imports. Header files only from LINK_PACKAGES,
+# and none of the Windows umbrella import libraries (onecore, windowsapp...), which the build never names.
 SKIP_BIN = re.compile(r'^bin/(ctest|cpack|cstool|rsvg-convert|sqlite3|sqlite3_analyzer|sqldiff|dbhash|show(db|journal|'
                       r'stat4|wal)|gst-[a-z-]+-1\.0|gtk4-(demo|demo-application|widget-factory|node-editor|'
-                      r'print-editor|rendernode-tool|image-tool|path-tool|builder-tool))\.exe$|^bin/sqlite3_analyzer\.sh$')
+                      r'print-editor|rendernode-tool|image-tool|path-tool|builder-tool)|clang-[a-z-]+|clang\+\+|'
+                      r'x86_64-w64-mingw32-(c\+\+|cc|g\+\+|gcc|gcc-[0-9.]+)|c\+\+|cc|gcov(-dump|-tool)?)\.exe$|'
+                      r'^bin/(sqlite3_analyzer\.sh|git-clang-format(\.bat)?|libclang\.dll)$|'
+                      r'^lib/gcc/x86_64-w64-mingw32/[^/]+/(cc1|lto1)\.exe$|'
+                      r'^lib/lib(onecore|onecoreuap|windowsapp|windowscoreheadless|mincore|nanosrv|wsmsvc)[a-z0-9_]*\.a$|'
+                      r'^share/vulkan/registry/|^(lib|share)/terminfo/')
 S = args.stage.resolve()
 if S.exists():
     raise SystemExit('Choose a new stage directory; existing files are preserved.')
@@ -178,8 +189,9 @@ if args.bundle:
             if (inside.startswith(SKIP_DIRS) or SKIP_PATTERN.match(inside) or '/__pycache__/' in inside
                     or '/site-packages/' not in inside and '/test/' in inside):
                 continue
-            if (SKIP_BIN.match(inside) or not links and inside.startswith('lib/') and inside.endswith('.a')
-                    and not inside.startswith('lib/clang/')):
+            if (SKIP_BIN.match(inside) or name[len('mingw-w64-ucrt-x86_64-'):] in SKIP_PACKAGES
+                    or not links and inside.startswith('lib/') and inside.endswith('.a')
+                    and not inside.startswith('lib/clang/') or not links and inside.startswith('include/')):
                 left_out += (msys_root / rel).stat().st_size if (msys_root / rel).is_file() else 0
                 continue
             src = msys_root / rel
