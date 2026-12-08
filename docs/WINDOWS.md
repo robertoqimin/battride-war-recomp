@@ -303,8 +303,18 @@ there.
   6.7.3, 307 MB): per user, no administrator, path checked before copying,
   updates in place, uninstall that asks about the data folder. Tested end to
   end in [PLANO0.6.1.md](PLANO0.6.1.md) (W1, W3); its icon on 2026-12-07.
-- [ ] Trimming the 2.8 GB (clang or gcc for C only, unused GTK modules,
-  ffplay).
+- [x] Trimming the package (2026-12-07/08, `build_windows_package.py`): static
+  and import libraries only from the packages the game's build links (crt,
+  GCC's, SDL2, glslang, SPIRV-Tools, Vulkan's), and no programs that nothing
+  runs (ctest, cpack, GTK demos, sqlite and gstreamer tools, rsvg-convert,
+  cstool): 740 MB left out, the 0.6.1 stage from 1.9 GB to 1,228 MB. Checked
+  from that stage: `launcher.py --check`; `--import-only` from the ISO into a
+  new data folder (import, translation, build with 3 jobs in 23 min, 0 files
+  without a profile); the built game with only the package's tools on `PATH`,
+  STG02 60 s: 57.7 fps, worst 5 s 53.0, p95 20.7 ms, as the full package's.
+- [ ] More of the same: the C compiler is clang and C++ is g++, so both stay;
+  one compiler for both, the GTK modules the launcher does not load, and the
+  476 MB of `.exe` and 405 MB of `.dll` are the next places to look.
 
 ### 7. Test matrix and beta: started
 
