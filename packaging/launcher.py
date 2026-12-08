@@ -20,6 +20,7 @@ from importer import (CONTROLS, DISPLAY_FILTERS, DISPLAY_MODES, EXE, PAD_BUTTONS
                       clear_interrupted_install, gpu_env, gpu_names, hardware_gpus)
 
 ROOT = Path(os.environ.get('PORT_APPDIR', Path(__file__).resolve().parents[1]))
+APP_ID = 'io.github.robertoqimin.BattrideWarRecomp'
 # The log files of one launch, in the order they are written.
 LOG_FILES = ('import.log', 'build.log', 'graphics.log', 'game.log')
 LOG_LIMIT = 2_000_000           # characters kept in the Log page
@@ -984,8 +985,20 @@ def main():
         win.get_application().quit()
         return False
 
-    app = Adw.Application(application_id='io.github.robertoqimin.BattrideWarRecomp',
-                          flags=Gio.ApplicationFlags.NON_UNIQUE)
+    if WINDOWS:
+        # The window and taskbar would show python.exe's icon: name the game's own (usr/share/icons, from
+        # packaging/battride-recomp.svg), and give the process the AppUserModelID of the installer's shortcuts
+        # so Windows groups the window under them rather than under Python.
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+        except (OSError, AttributeError):
+            pass
+        display = Gdk.Display.get_default()
+        if display and (ROOT / 'usr/share/icons').is_dir():
+            Gtk.IconTheme.get_for_display(display).add_search_path(str(ROOT / 'usr/share/icons'))
+            Gtk.Window.set_default_icon_name('battride-recomp')
+    app = Adw.Application(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
 
     def activate(app):
         ui = Window(app)

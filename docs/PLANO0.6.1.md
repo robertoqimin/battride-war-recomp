@@ -663,7 +663,7 @@ checagem do caminho antes de copiar. Os itens abaixo complementam o instalador o
 >   tamanhos de 16 a 256 em PNG). O instalador o usa no setup, nos atalhos e em "Aplicativos instalados"; ele fica
 >   ao lado do pacote, fora do stage do zip. Instalador de 307 MB instalado por cima da instalação de teste da W3:
 >   o ícone aparece no `.exe`, no atalho do Menu Iniciar e no `DisplayIcon`, e o atalho abre o launcher. A janela do
->   launcher continua com o ícone do Python. **Desinstalação com Não** (silenciosa, que fica com o padrão): pasta do
+>   launcher continua com o ícone do Python; **corrigido em 08/12**: o launcher põe `usr/share/icons` (o SVG do AppImage) no tema de ícones do GTK e usa o mesmo AppUserModelID dos atalhos do instalador, e a janela e a barra de tarefas mostram o ícone do jogo (visto no stage). **Desinstalação com Não** (silenciosa, que fica com o padrão): pasta do
 >   pacote, atalho e entrada do registro somem; a pasta de dados fica com os mesmos 42.254 arquivos e o mesmo
 >   tamanho. **Com Sim** não foi testada: apagaria a pasta de dados real desta conta (`{localappdata}` não segue a
 >   variável de ambiente); pede outra conta de usuário. Ao reinstalar, `/DIR=` com espaço precisa de aspas em volta

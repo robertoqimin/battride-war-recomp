@@ -115,6 +115,8 @@ def copy(a, b):
 for n in ('launcher.py', 'importer.py'):
     copy(P / 'packaging' / n, S / 'app' / n)
 copy(P / 'CREDITS.md', S / 'app/CREDITS.md')
+# The launcher window's icon (launcher.py adds usr/share/icons to GTK's icon theme on Windows).
+copy(P / 'packaging/battride-recomp.svg', S / 'usr/share/icons/hicolor/scalable/apps/battride-recomp.svg')
 for n in (P / 'PUBLIC_FILES.txt').read_text().split():
     copy(P / n, S / 'usr/share/battride/port' / n)
 

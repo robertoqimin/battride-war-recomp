@@ -62,6 +62,10 @@ class InstallerTests(unittest.TestCase):
         self.assertIn('SetupIconFile=%s' % icon, text)
         self.assertIn('Source: "%s"; DestDir: "{app}"; DestName: "BattrideWarRecomp.ico"' % icon, text)
         self.assertEqual(text.count('IconFilename: "{app}\\BattrideWarRecomp.ico"'), 2)
+        # The launcher sets the same AppUserModelID, so its window groups under these shortcuts.
+        launcher = (ROOT / 'packaging/launcher.py').read_text(encoding='utf-8')
+        app_id = re.search(r"^APP_ID = '([^']+)'", launcher, re.M).group(1)
+        self.assertEqual(text.count('AppUserModelID: "%s"' % app_id), 2)
         # Updates do not delete the data folder, only the package's own folders.
         deletes = [l for l in text.split('[InstallDelete]')[1].split('[Files]')[0].splitlines() if l.startswith('Type:')]
         self.assertTrue(deletes and all('{app}\\' in l for l in deletes), deletes)

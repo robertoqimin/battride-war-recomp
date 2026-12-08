@@ -42,8 +42,8 @@ Source: "@STAGE@\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs creat
 Source: "@ICON@"; DestDir: "{app}"; DestName: "BattrideWarRecomp.ico"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Battride War Recomp"; Filename: "{app}\BattrideWarRecomp.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\BattrideWarRecomp.ico"; Flags: runminimized
-Name: "{userdesktop}\Battride War Recomp"; Filename: "{app}\BattrideWarRecomp.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\BattrideWarRecomp.ico"; Flags: runminimized; Tasks: desktopicon
+Name: "{group}\Battride War Recomp"; Filename: "{app}\BattrideWarRecomp.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\BattrideWarRecomp.ico"; AppUserModelID: "io.github.robertoqimin.BattrideWarRecomp"; Flags: runminimized
+Name: "{userdesktop}\Battride War Recomp"; Filename: "{app}\BattrideWarRecomp.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\BattrideWarRecomp.ico"; AppUserModelID: "io.github.robertoqimin.BattrideWarRecomp"; Flags: runminimized; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked

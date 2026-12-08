@@ -321,7 +321,7 @@ there.
 - [x] An installer (`scripts/release/build_windows_installer.py`, Inno Setup
   6.7.3, 307 MB): per user, no administrator, path checked before copying,
   updates in place, uninstall that asks about the data folder. Tested end to
-  end in [PLANO0.6.1.md](PLANO0.6.1.md) (W1, W3); its icon on 2026-12-07.
+  end in [PLANO0.6.1.md](PLANO0.6.1.md) (W1, W3); its icon on 2026-12-07; the launcher window and its taskbar button show it too (2026-12-08: the SVG in `usr/share/icons`, and the shortcuts' AppUserModelID).
 - [x] Trimming the package (2026-12-07/08, `build_windows_package.py`): static
   and import libraries only from the packages the game's build links (crt,
   GCC's, SDL2, glslang, SPIRV-Tools, Vulkan's), and no programs that nothing
