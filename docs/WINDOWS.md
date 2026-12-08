@@ -239,7 +239,15 @@ MSYS2 UCRT64 on the reference laptop (no Wine cross-build was needed).
   6% of runTaskMain that the sampler found in lwmutex kernel calls: the calls
   went to about 0.02%, the frame rate tied in three pairs (58.0 against 57.9
   fps, worst 5 s 53.3 against 53.8); not adopted (commit b62a822, reverted).
-- [ ] Huge pages (`SeLockMemoryPrivilege`) are not ported.
+- [x] Huge pages for the code: not ported, by decision. On Linux they gave
+  50.8 against 49.9 fps, within run-to-run noise (PERFORMANCE.md, "Huge
+  pages"). Windows has no transparent huge pages: `MEM_LARGE_PAGES` needs the
+  "Lock pages in memory" right (`SeLockMemoryPrivilege`), which an
+  administrator must grant to the account in the security policy, followed by
+  a new sign-in. And the code is part of the `.exe` image, which cannot be
+  remapped in place as `mremap` does on Linux, so the translated code would
+  have to be copied and relocated. That is a system security change for every
+  player, for a gain within the noise.
 
 ### 5. Launcher and importer: done
 
