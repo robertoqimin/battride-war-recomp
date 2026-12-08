@@ -200,7 +200,18 @@ MSYS2 UCRT64 on the reference laptop (no Wine cross-build was needed).
   draws), then 58.6 and 59.2 fps for 20 minutes. No growth: private memory
   949 MB at 3.5 min and 951.5 MB at 32 min, handles about 3,556, 47 threads
   (sampled every 30 s).
-- [ ] Exclusive fullscreen (only borderless was exercised).
+- [x] Exclusive fullscreen (`PORT_DISPLAY_MODE=fullscreen`), STG02 bench plus
+  scripted Alt+Tab away and back, on the RTX 4060 laptop:
+  - Desktop size (1920x1080): the log says "exclusive fullscreen", the
+    swapchain is 1920x1080, Alt+Tab minimizes the game (swapchain released),
+    Alt+Tab back restores it and the picture comes back. The bench finished at
+    55.5 fps, worst 5 s 49.0.
+  - `PORT_DISPLAY_SIZE=1280x720`: the display switches to 1280x720 and the
+    swapchain follows. Here the mode switch left focus on another window at
+    start, so the scripted Alt+Tab ran in reverse (back to the game, then away),
+    but the game survived the same minimize and restore, and the desktop went
+    back to 1920x1080 when it lost focus. The bench finished at 57.2 fps,
+    worst 5 s 52.2.
 
 ### 4. Performance: mostly done
 
